@@ -189,7 +189,10 @@ export component MainWindow inherits Window {
     HorizontalLayout {
         // ── Colonne de gauche : les applications ─────────────────────────────
         Rectangle {
-            width: Math.min(420px, Math.max(280px * S.k, root.width * 0.22));
+            horizontal-stretch: 22;
+            min-width: 280px * S.k;
+            max-width: 400px * S.k;
+            preferred-width: 280px * S.k;
             background: Theme.rail;
             VerticalLayout {
                 padding-top: 26px * S.k;
@@ -241,7 +244,8 @@ export component MainWindow inherits Window {
 
         // ── Zone principale : l'appli choisie ────────────────────────────────
         Rectangle {
-            horizontal-stretch: 1;
+            horizontal-stretch: 78;
+            max-width: 100000px;
             clip: true;
             background: @linear-gradient(165deg, root.cur.accent.with-alpha(0.30) 0%, Theme.bg 58%);
 
@@ -288,7 +292,7 @@ export component MainWindow inherits Window {
                     color: Theme.text-muted;
                     font-size: 17px * S.k;
                     wrap: word-wrap;
-                    max-width: Math.max(520px * S.k, root.width * 0.4);
+                    max-width: 640px * S.k;
                 }
                 Rectangle { height: 26px * S.k; }
                 HorizontalLayout {
