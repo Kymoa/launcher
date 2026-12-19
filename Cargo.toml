@@ -1,6 +1,6 @@
 [package]
 name = "launcher"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 description = "Launcher - installe, met à jour et lance mes applications"
 build = "build.rs"

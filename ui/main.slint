@@ -190,9 +190,9 @@ export component MainWindow inherits Window {
         // ── Colonne de gauche : les applications ─────────────────────────────
         Rectangle {
             horizontal-stretch: 22;
-            min-width: 280px * S.k;
-            max-width: 400px * S.k;
-            preferred-width: 280px * S.k;
+            min-width: 240px * S.k;
+            max-width: 250px * S.k;
+            preferred-width: 250px * S.k;
             background: Theme.rail;
             VerticalLayout {
                 padding-top: 26px * S.k;
@@ -437,18 +437,6 @@ export component MainWindow inherits Window {
                         Text { text: root.status; color: Theme.text-muted; font-size: 13px * S.k; wrap: word-wrap; }
                     }
                 }
-            }
-
-            // Plein écran : toujours à portée de clic (F11 ou Échap fonctionnent aussi)
-            Rectangle {
-                x: parent.width - self.width - 18px * S.k;
-                y: 14px * S.k;
-                width: 190px * S.k;
-                height: 30px * S.k;
-                border-radius: 4px * S.k;
-                background: fsa.has-hover ? #ffffff30 : #ffffff14;
-                Text { text: root.full-screen ? "Quitter le plein écran" : "Plein écran (F11)"; color: Theme.text-muted; font-size: 12px * S.k; font-weight: 700; }
-                fsa := TouchArea { mouse-cursor: pointer; clicked => { root.full-screen = !root.full-screen; } }
             }
 
             // Barre de progression sans fin pendant un téléchargement
