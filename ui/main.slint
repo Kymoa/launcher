@@ -1,6 +1,11 @@
 // Direction : noir profond + orange vif et halo (Paladium), boutons « blocs » épais, angles
 // francs et horizon en pixels (Natyra). Une seule chose domine : le bouton de l'appli choisie.
 
+global S {
+    // Facteur d'échelle de l'interface : 1 en fenêtre normale, jusqu'à 1.8 en plein écran.
+    in-out property <float> k: 1;
+}
+
 global Theme {
     out property <color> rail: #0d0d0d;
     out property <color> bg: #141414;
@@ -10,7 +15,7 @@ global Theme {
     out property <color> text-faint: #8c8c8c;
     out property <color> ok: #4ade80;
     out property <color> warn: #fbbf24;
-    out property <length> radius: 6px;
+    out property <length> radius: 6px * S.k;
 }
 
 export struct AppRow {
@@ -34,31 +39,31 @@ component ChunkButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> filled: true;
     callback clicked;
-    height: 60px;
-    min-width: 170px;
-    preferred-width: 250px;
+    height: 60px * S.k;
+    min-width: 170px * S.k;
+    preferred-width: 250px * S.k;
 
     Rectangle {
-        y: 5px;
-        height: root.height - 5px;
+        y: 5px * S.k;
+        height: root.height - 5px * S.k;
         border-radius: Theme.radius;
         background: !root.enabled ? #1b1b1b : root.filled ? root.tint.darker(0.5) : #ffffff24;
     }
     Rectangle {
-        y: ta.pressed && root.enabled ? 4px : 0px;
-        height: root.height - 5px;
+        y: ta.pressed && root.enabled ? 4px * S.k : 0px;
+        height: root.height - 5px * S.k;
         border-radius: Theme.radius;
         background: !root.enabled ? #2a2a2a : root.filled ? (ta.has-hover ? root.tint.brighter(0.15) : root.tint) : (ta.has-hover ? #ffffff1f : #ffffff0d);
-        drop-shadow-blur: root.filled && root.enabled ? 30px : 0px;
+        drop-shadow-blur: root.filled && root.enabled ? 30px * S.k : 0px;
         drop-shadow-color: root.tint.with-alpha(0.5);
         animate y { duration: 80ms; }
         animate background { duration: 120ms; }
         Text {
             text: root.label;
             color: root.enabled ? Theme.text : Theme.text-faint;
-            font-size: root.filled ? 19px : 15px;
+            font-size: (root.filled ? 19px : 15px) * S.k;
             font-weight: 800;
-            letter-spacing: 1px;
+            letter-spacing: 1px * S.k;
         }
     }
     ta := TouchArea {
@@ -72,48 +77,48 @@ component RailItem inherits Rectangle {
     in property <AppRow> app;
     in property <bool> selected;
     callback chosen;
-    height: 68px;
+    height: 68px * S.k;
     background: root.selected ? #ffffff10 : ta.has-hover ? #ffffff08 : transparent;
     animate background { duration: 120ms; }
     Rectangle {
         x: 0;
-        width: 3px;
+        width: 3px * S.k;
         background: root.app.accent;
         visible: root.selected;
     }
     HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 16px;
-        spacing: 14px;
+        padding-left: 20px * S.k;
+        padding-right: 16px * S.k;
+        spacing: 14px * S.k;
         alignment: start;
         Rectangle {
-            width: 42px;
-            height: 42px;
+            width: 42px * S.k;
+            height: 42px * S.k;
             y: (root.height - self.height) / 2;
-            border-radius: 5px;
+            border-radius: 5px * S.k;
             background: root.app.accent;
             Text {
                 text: root.app.initial;
                 color: Theme.text;
-                font-size: 22px;
+                font-size: 22px * S.k;
                 font-weight: 800;
             }
         }
         VerticalLayout {
             alignment: center;
-            spacing: 3px;
-            Text { text: root.app.name; color: Theme.text; font-size: 15px; font-weight: 700; overflow: elide; }
+            spacing: 3px * S.k;
+            Text { text: root.app.name; color: Theme.text; font-size: 15px * S.k; font-weight: 700; overflow: elide; }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: 6px * S.k;
                 alignment: start;
                 Rectangle {
-                    width: 8px;
-                    height: 8px;
-                    y: 3px;
-                    border-radius: 2px;
+                    width: 8px * S.k;
+                    height: 8px * S.k;
+                    y: 3px * S.k;
+                    border-radius: 2px * S.k;
                     background: root.app.action == 1 ? Theme.warn : root.app.action == 2 ? Theme.ok : Theme.text-faint;
                 }
-                Text { text: root.app.state; color: Theme.text-muted; font-size: 12px; overflow: elide; }
+                Text { text: root.app.state; color: Theme.text-muted; font-size: 12px * S.k; overflow: elide; }
             }
         }
     }
@@ -126,17 +131,17 @@ component RailItem inherits Rectangle {
 component Stat inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
-    spacing: 4px;
-    Text { text: root.label; color: Theme.text-faint; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; }
-    Text { text: root.value; color: Theme.text; font-size: 20px; font-weight: 700; }
+    spacing: 4px * S.k;
+    Text { text: root.label; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+    Text { text: root.value; color: Theme.text; font-size: 20px * S.k; font-weight: 700; }
 }
 
 export component MainWindow inherits Window {
     title: "Launcher";
-    min-width: 780px;
-    min-height: 520px;
-    preferred-width: 980px;
-    preferred-height: 620px;
+    min-width: 780px * S.k;
+    min-height: 520px * S.k;
+    preferred-width: 980px * S.k;
+    preferred-height: 620px * S.k;
     background: Theme.bg;
     default-font-family: "Segoe UI";
 
@@ -150,6 +155,11 @@ export component MainWindow inherits Window {
     callback shortcut(string);
     callback update-self();
 
+    property <float> kk: Math.min(1.8, Math.max(1.0, Math.min(root.width / 980px, root.height / 620px)));
+    init => { S.k = root.kk; }
+    changed width => { S.k = root.kk; }
+    changed height => { S.k = root.kk; }
+
     in-out property <int> selected: 0;
     property <int> sel: root.selected < root.rows.length ? root.selected : 0;
     property <AppRow> cur: root.rows[root.sel];
@@ -157,24 +167,24 @@ export component MainWindow inherits Window {
     HorizontalLayout {
         // ── Colonne de gauche : les applications ─────────────────────────────
         Rectangle {
-            width: 280px;
+            width: 280px * S.k;
             background: Theme.rail;
             VerticalLayout {
-                padding-top: 26px;
-                padding-bottom: 18px;
-                spacing: 20px;
+                padding-top: 26px * S.k;
+                padding-bottom: 18px * S.k;
+                spacing: 20px * S.k;
                 HorizontalLayout {
-                    padding-left: 20px;
-                    spacing: 10px;
+                    padding-left: 20px * S.k;
+                    spacing: 10px * S.k;
                     alignment: start;
                     Rectangle {
-                        width: 14px;
-                        height: 14px;
-                        y: 4px;
+                        width: 14px * S.k;
+                        height: 14px * S.k;
+                        y: 4px * S.k;
                         background: root.cur.accent;
-                        border-radius: 2px;
+                        border-radius: 2px * S.k;
                     }
-                    Text { text: "LAUNCHER"; color: Theme.text; font-size: 17px; font-weight: 800; letter-spacing: 3px; }
+                    Text { text: "LAUNCHER"; color: Theme.text; font-size: 17px * S.k; font-weight: 800; letter-spacing: 3px * S.k; }
                 }
                 Flickable {
                     vertical-stretch: 1;
@@ -188,22 +198,22 @@ export component MainWindow inherits Window {
                     }
                 }
                 VerticalLayout {
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    spacing: 10px;
+                    padding-left: 20px * S.k;
+                    padding-right: 20px * S.k;
+                    spacing: 10px * S.k;
                     if root.self-update != "": ChunkButton {
                         label: "MISE À JOUR DU LAUNCHER";
                         tint: Theme.warn;
                         filled: false;
-                        height: 46px;
-                        min-width: 0px;
+                        height: 46px * S.k;
+                        min-width: 0px * S.k;
                         enabled: !root.busy;
                         clicked => { root.update-self(); }
                     }
-                    Text { text: "Launcher v" + root.launcher-version; color: Theme.text-faint; font-size: 12px; }
+                    Text { text: "Launcher v" + root.launcher-version; color: Theme.text-faint; font-size: 12px * S.k; }
                 }
             }
-            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+            Rectangle { x: parent.width - 1px; width: 1px * S.k; background: Theme.line; }
         }
 
         // ── Zone principale : l'appli choisie ────────────────────────────────
@@ -214,10 +224,10 @@ export component MainWindow inherits Window {
 
             // Grande initiale en filigrane
             Text {
-                x: parent.width - self.width + 40px;
-                y: -60px;
+                x: parent.width - self.width + 40px * S.k;
+                y: -60px * S.k;
                 text: root.cur.initial;
-                font-size: 460px;
+                font-size: 460px * S.k;
                 font-weight: 800;
                 color: root.cur.accent.with-alpha(0.09);
             }
@@ -225,48 +235,48 @@ export component MainWindow inherits Window {
             for i in 48: Rectangle {
                 x: i * (parent.width / 48);
                 width: parent.width / 48;
-                height: 24px + 6px * Math.round(5 * Math.abs(Math.sin((i * 109 + 34) * 1deg)) * (0.55 + 0.45 * Math.abs(Math.sin(i * 21 * 1deg))));
+                height: (24px + 6px * Math.round(5 * Math.abs(Math.sin((i * 109 + 34) * 1deg)) * (0.55 + 0.45 * Math.abs(Math.sin(i * 21 * 1deg))))) * S.k;
                 y: parent.height - self.height;
                 background: root.cur.accent.mix(Theme.bg, 0.14);
             }
 
             VerticalLayout {
-                padding: 44px;
-                padding-bottom: 76px;
-                spacing: 0px;
+                padding: 44px * S.k;
+                padding-bottom: 76px * S.k;
+                spacing: 0px * S.k;
                 Rectangle { vertical-stretch: 1; }
                 Text {
                     text: root.cur.action == 0 ? "PAS ENCORE INSTALLÉE" : root.cur.action == 1 ? "MISE À JOUR DISPONIBLE" : "PRÊTE À LANCER";
                     color: root.cur.action == 1 ? Theme.warn : root.cur.accent.brighter(0.3);
-                    font-size: 12px;
+                    font-size: 12px * S.k;
                     font-weight: 800;
-                    letter-spacing: 2px;
+                    letter-spacing: 2px * S.k;
                 }
                 Text {
                     text: root.cur.name;
                     color: Theme.text;
-                    font-size: 64px;
+                    font-size: 64px * S.k;
                     font-weight: 800;
                     overflow: elide;
                 }
-                Rectangle { height: 8px; }
+                Rectangle { height: 8px * S.k; }
                 Text {
                     text: root.cur.description;
                     color: Theme.text-muted;
-                    font-size: 17px;
+                    font-size: 17px * S.k;
                     wrap: word-wrap;
-                    max-width: 520px;
+                    max-width: 520px * S.k;
                 }
-                Rectangle { height: 26px; }
+                Rectangle { height: 26px * S.k; }
                 HorizontalLayout {
-                    spacing: 44px;
+                    spacing: 44px * S.k;
                     alignment: start;
                     Stat { label: "INSTALLÉE"; value: root.cur.installed; }
                     Stat { label: "DERNIÈRE VERSION"; value: root.cur.latest; }
                 }
-                Rectangle { height: 32px; }
+                Rectangle { height: 32px * S.k; }
                 HorizontalLayout {
-                    spacing: 16px;
+                    spacing: 16px * S.k;
                     alignment: start;
                     ChunkButton {
                         label: root.busy ? "EN COURS…" : root.cur.action == 0 ? "INSTALLER" : root.cur.action == 1 ? "METTRE À JOUR" : "LANCER";
@@ -278,27 +288,27 @@ export component MainWindow inherits Window {
                         label: "RACCOURCI BUREAU";
                         tint: root.cur.accent;
                         filled: false;
-                        min-width: 100px;
-                        preferred-width: 210px;
+                        min-width: 100px * S.k;
+                        preferred-width: 210px * S.k;
                         enabled: !root.busy;
                         clicked => { root.shortcut(root.cur.id); }
                     }
                 }
-                Rectangle { height: 40px; }
+                Rectangle { height: 40px * S.k; }
                 HorizontalLayout {
-                    spacing: 10px;
+                    spacing: 10px * S.k;
                     alignment: start;
                     Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        y: 5px;
-                        border-radius: 2px;
+                        width: 8px * S.k;
+                        height: 8px * S.k;
+                        y: 5px * S.k;
+                        border-radius: 2px * S.k;
                         background: root.busy ? Theme.warn : Theme.ok;
                     }
                     Text {
                         text: root.status;
                         color: Theme.text-muted;
-                        font-size: 13px;
+                        font-size: 13px * S.k;
                         wrap: word-wrap;
                         horizontal-stretch: 1;
                     }
@@ -307,8 +317,8 @@ export component MainWindow inherits Window {
 
             // Barre de progression sans fin pendant un téléchargement
             if root.busy: Rectangle {
-                y: parent.height - 4px;
-                height: 4px;
+                y: parent.height - 4px * S.k;
+                height: 4px * S.k;
                 clip: true;
                 property <duration> t: animation-tick();
                 Rectangle {

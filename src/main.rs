@@ -77,15 +77,25 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
                 (Action::Launch, Some(_)) => "À jour",
                 (Action::Launch, None) => "Installée",
             };
-            let (r, g, b) = catalog::accent_rgb(a.accent.as_deref());
+            let from_app = store::read_accent(&sh.home, &a.id);
+            let (r, g, b) = catalog::pick_accent(exists, from_app.as_deref(), a.accent.as_deref());
             AppRow {
                 id: a.id.as_str().into(),
                 name: a.name.as_str().into(),
                 description: a.description.as_str().into(),
-                initial: a.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into(),
+                initial: a
+                    .name
+                    .chars()
+                    .next()
+                    .map(|c| c.to_uppercase().to_string())
+                    .unwrap_or_default()
+                    .into(),
                 accent: slint::Color::from_rgb_u8(r, g, b),
                 installed: installed.into(),
-                latest: latest.map(|l| trim_v(l).to_string()).unwrap_or_else(|| "—".into()).into(),
+                latest: latest
+                    .map(|l| trim_v(l).to_string())
+                    .unwrap_or_else(|| "—".into())
+                    .into(),
                 action: action as i32,
                 state: state.into(),
                 can_shortcut: exists,
@@ -340,8 +350,31 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    // Une appli peut changer de couleur pendant que le launcher est ouvert : on relit toutes les 2 s.
+    let timer = slint::Timer::default();
+    {
+        let (w, s) = (weak.clone(), st.clone());
+        let mut last: Vec<(SharedString, slint::Color)> = Vec::new();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(2),
+            move || {
+                let rows = build_rows(&lock(&s));
+                let sig: Vec<_> = rows.iter().map(|r| (r.id.clone(), r.accent)).collect();
+                if sig != last {
+                    last = sig;
+                    if let Some(ui) = w.upgrade() {
+                        ui.set_rows(ModelRc::new(VecModel::from(rows)));
+                    }
+                }
+            },
+        );
+    }
+
     refresh(weak, st);
-    ui.run()
+    let result = ui.run();
+    drop(timer);
+    result
 }
 
 #[cfg(test)]

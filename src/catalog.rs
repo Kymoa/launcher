@@ -125,18 +125,36 @@ mod tests {
     }
 }
 
-/// Orange par défaut (accent du launcher).
-const DEFAULT_ACCENT: (u8, u8, u8) = (0xFF, 0x5C, 0x00);
+/// Orange par défaut (couleur de base du launcher).
+pub const DEFAULT_ACCENT: (u8, u8, u8) = (0xFF, 0x5C, 0x00);
 
-/// « #RRGGBB » en couleur ; toute autre valeur donne la couleur par défaut.
-pub fn accent_rgb(s: Option<&str>) -> (u8, u8, u8) {
-    let Some(h) = s.and_then(|s| s.strip_prefix('#')).filter(|h| h.len() == 6 && h.is_ascii()) else {
+/// « #RRGGBB » en couleur.
+pub fn parse_accent(s: &str) -> Option<(u8, u8, u8)> {
+    let h = s
+        .trim()
+        .strip_prefix('#')
+        .filter(|h| h.len() == 6 && h.is_ascii())?;
+    Some((
+        u8::from_str_radix(&h[0..2], 16).ok()?,
+        u8::from_str_radix(&h[2..4], 16).ok()?,
+        u8::from_str_radix(&h[4..6], 16).ok()?,
+    ))
+}
+
+/// Couleur d'une appli : orange tant qu'elle n'est pas installée ; ensuite la couleur qu'elle a
+/// elle-même écrite (son réglage), sinon celle du catalogue, sinon l'orange.
+pub fn pick_accent(
+    installed: bool,
+    from_app: Option<&str>,
+    from_catalog: Option<&str>,
+) -> (u8, u8, u8) {
+    if !installed {
         return DEFAULT_ACCENT;
-    };
-    match (u8::from_str_radix(&h[0..2], 16), u8::from_str_radix(&h[2..4], 16), u8::from_str_radix(&h[4..6], 16)) {
-        (Ok(r), Ok(g), Ok(b)) => (r, g, b),
-        _ => DEFAULT_ACCENT,
     }
+    from_app
+        .and_then(parse_accent)
+        .or_else(|| from_catalog.and_then(parse_accent))
+        .unwrap_or(DEFAULT_ACCENT)
 }
 
 #[cfg(test)]
@@ -145,11 +163,29 @@ mod tests_accent {
 
     #[test]
     fn couleurs_d_accent() {
-        assert_eq!(accent_rgb(Some("#8b5cf6")), (0x8b, 0x5c, 0xf6));
-        assert_eq!(accent_rgb(None), DEFAULT_ACCENT);
-        assert_eq!(accent_rgb(Some("violet")), DEFAULT_ACCENT);
-        assert_eq!(accent_rgb(Some("#12345")), DEFAULT_ACCENT);
-        assert_eq!(accent_rgb(Some("#zzzzzz")), DEFAULT_ACCENT);
-        assert_eq!(accent_rgb(Some("#éééé")), DEFAULT_ACCENT);
+        assert_eq!(parse_accent("#8b5cf6"), Some((0x8b, 0x5c, 0xf6)));
+        assert_eq!(parse_accent("  #8B5CF6\r\n"), Some((0x8b, 0x5c, 0xf6)));
+        for bad in ["violet", "#12345", "#zzzzzz", "#éééé", "8b5cf6", ""] {
+            assert_eq!(parse_accent(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn choix_de_la_couleur() {
+        let o = DEFAULT_ACCENT;
+        let v = (0x8b, 0x5c, 0xf6);
+        assert_eq!(
+            pick_accent(false, Some("#112233"), Some("#8b5cf6")),
+            o,
+            "pas installée : couleur de base"
+        );
+        assert_eq!(
+            pick_accent(true, Some("#112233"), Some("#8b5cf6")),
+            (0x11, 0x22, 0x33),
+            "réglage de l'appli"
+        );
+        assert_eq!(pick_accent(true, None, Some("#8b5cf6")), v);
+        assert_eq!(pick_accent(true, Some("nawak"), Some("#8b5cf6")), v);
+        assert_eq!(pick_accent(true, None, None), o);
     }
 }
