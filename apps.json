@@ -1,0 +1,11 @@
+{
+  "apps": [
+    {
+      "id": "spodeeze",
+      "name": "Spodeeze",
+      "description": "Lecteur musical : bibliothèque, playlists, paroles, égaliseur.",
+      "repo": "wofime/spodeeze",
+      "asset": "Spodeeze.exe"
+    }
+  ]
+}

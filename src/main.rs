@@ -1,0 +1,396 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod catalog;
+mod net;
+mod shortcut;
+mod store;
+mod version;
+
+use catalog::App;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+slint::include_modules!();
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const SELF_REPO: &str = "wofime/launcher";
+const SELF_ASSET: &str = "Launcher.exe";
+
+struct Shared {
+    home: PathBuf,
+    apps: Vec<App>,
+    /// id → dernière version publiée (si on a pu la lire)
+    latest: HashMap<String, String>,
+    /// id → version installée
+    installed: HashMap<String, String>,
+    busy: bool,
+}
+
+type State = Arc<Mutex<Shared>>;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Action {
+    Install = 0,
+    Update = 1,
+    Launch = 2,
+}
+
+/// Que proposer pour une appli ? Fonction pure.
+fn decide(exe_exists: bool, installed: Option<&str>, latest: Option<&str>) -> Action {
+    if !exe_exists {
+        return Action::Install;
+    }
+    match (installed, latest) {
+        (Some(i), Some(l)) if version::newer(l, i) => Action::Update,
+        (None, Some(_)) => Action::Update, // présente mais version inconnue : on remet à niveau
+        _ => Action::Launch,
+    }
+}
+
+fn lock(s: &State) -> std::sync::MutexGuard<'_, Shared> {
+    s.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn trim_v(t: &str) -> &str {
+    t.trim_start_matches('v')
+}
+
+fn build_rows(sh: &Shared) -> Vec<AppRow> {
+    sh.apps
+        .iter()
+        .map(|a| {
+            let exe = store::exe_path(&sh.home, a);
+            let inst = sh.installed.get(&a.id).map(String::as_str);
+            let latest = sh.latest.get(&a.id).map(String::as_str);
+            let exists = exe.exists();
+            let action = decide(exists, inst, latest);
+            let version = match (exists, inst, latest) {
+                (false, _, Some(l)) => format!("Pas installée · dernière version : {}", trim_v(l)),
+                (false, _, None) => "Pas installée".to_string(),
+                (true, Some(i), Some(l)) if action == Action::Update => {
+                    format!("Installée : {i} · disponible : {}", trim_v(l))
+                }
+                (true, Some(i), _) => format!("Installée : {i}"),
+                (true, None, _) => "Installée (version inconnue)".to_string(),
+            };
+            AppRow {
+                id: a.id.as_str().into(),
+                name: a.name.as_str().into(),
+                description: a.description.as_str().into(),
+                version: version.into(),
+                action: action as i32,
+                can_shortcut: exists,
+            }
+        })
+        .collect()
+}
+
+fn push_rows(ui: &Weak<MainWindow>, st: &State) {
+    let rows = build_rows(&lock(st));
+    let ui = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = ui.upgrade() {
+            w.set_rows(ModelRc::new(VecModel::from(rows)));
+        }
+    });
+}
+
+fn say(ui: &Weak<MainWindow>, text: impl Into<String>) {
+    let text: SharedString = text.into().into();
+    let ui = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = ui.upgrade() {
+            w.set_status(text);
+        }
+    });
+}
+
+fn set_busy(ui: &Weak<MainWindow>, st: &State, busy: bool) {
+    lock(st).busy = busy;
+    let ui = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = ui.upgrade() {
+            w.set_busy(busy);
+        }
+    });
+}
+
+/// Lance `job` dans un fil, un seul travail à la fois.
+fn run_job(ui: &Weak<MainWindow>, st: &State, job: impl FnOnce() -> String + Send + 'static) {
+    {
+        let mut g = lock(st);
+        if g.busy {
+            return;
+        }
+        g.busy = true;
+    }
+    let (ui, st) = (ui.clone(), st.clone());
+    set_busy(&ui, &st, true);
+    std::thread::spawn(move || {
+        let msg = job();
+        say(&ui, msg);
+        push_rows(&ui, &st);
+        set_busy(&ui, &st, false);
+    });
+}
+
+/// Au démarrage : catalogue en ligne, dernières versions, version du launcher.
+fn refresh(ui: Weak<MainWindow>, st: State) {
+    std::thread::spawn(move || {
+        say(&ui, "Vérification des mises à jour…");
+        let home = lock(&st).home.clone();
+        let online = match catalog::fetch(&store::cache_path(&home)) {
+            Ok(apps) => {
+                lock(&st).apps = apps;
+                true
+            }
+            Err(_) => false,
+        };
+        let apps = lock(&st).apps.clone();
+        let handles: Vec<_> = apps
+            .into_iter()
+            .map(|a| std::thread::spawn(move || (a.id.clone(), net::latest_tag(&a.repo))))
+            .collect();
+        let me = std::thread::spawn(|| net::latest_tag(SELF_REPO));
+        let mut any_ok = false;
+        for h in handles {
+            if let Ok((id, Ok(tag))) = h.join() {
+                lock(&st).latest.insert(id, tag);
+                any_ok = true;
+            }
+        }
+        if let Ok(Ok(tag)) = me.join() {
+            any_ok = true;
+            if version::newer(&tag, VERSION) {
+                let ui2 = ui.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(w) = ui2.upgrade() {
+                        w.set_self_update(tag.into());
+                    }
+                });
+            }
+        }
+        push_rows(&ui, &st);
+        say(
+            &ui,
+            if online || any_ok {
+                "Prêt."
+            } else {
+                "Pas de connexion : tu peux lancer ce qui est déjà installé."
+            },
+        );
+    });
+}
+
+fn find(st: &State, id: &str) -> Option<(App, PathBuf, Action, Option<String>)> {
+    let g = lock(st);
+    let a = g.apps.iter().find(|a| a.id == id)?.clone();
+    let exe = store::exe_path(&g.home, &a);
+    let latest = g.latest.get(&a.id).cloned();
+    let action = decide(
+        exe.exists(),
+        g.installed.get(&a.id).map(String::as_str),
+        latest.as_deref(),
+    );
+    Some((a, exe, action, latest))
+}
+
+fn on_primary(ui: &Weak<MainWindow>, st: &State, id: String) {
+    let Some((app, exe, action, latest)) = find(st, &id) else {
+        return;
+    };
+    let st2 = st.clone();
+    run_job(ui, st, move || match action {
+        Action::Launch => {
+            let mut cmd = std::process::Command::new(&exe);
+            if let Some(d) = exe.parent() {
+                cmd.current_dir(d);
+            }
+            match cmd.spawn() {
+                Ok(_) => format!("{} est lancé.", app.name),
+                Err(e) => format!("Impossible de lancer {} : {e}", app.name),
+            }
+        }
+        Action::Install | Action::Update => {
+            let verbe = if action == Action::Install {
+                "Installation"
+            } else {
+                "Mise à jour"
+            };
+            let tag = match latest.map(Ok).unwrap_or_else(|| net::latest_tag(&app.repo)) {
+                Ok(t) => t,
+                Err(e) => return e,
+            };
+            match net::install_exe(&exe, &app.name, &app.repo, &app.asset, &tag, true) {
+                Ok(()) => {
+                    let (home, map) = {
+                        let mut g = lock(&st2);
+                        g.latest.insert(app.id.clone(), tag.clone());
+                        g.installed.insert(app.id.clone(), trim_v(&tag).to_string());
+                        (g.home.clone(), g.installed.clone())
+                    };
+                    match store::save(&home, &map) {
+                        Ok(()) => format!("{} terminée : {} {}.", verbe, app.name, trim_v(&tag)),
+                        Err(e) => format!("{} faite, mais {e}", verbe),
+                    }
+                }
+                Err(e) => e,
+            }
+        }
+    });
+    // Pendant le travail, l'état affiché reste celui d'avant ; le message arrive à la fin.
+    say(ui, "Un instant…");
+}
+
+fn clean_filename(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if r#"<>:"/\|?*"#.contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn on_shortcut(ui: &Weak<MainWindow>, st: &State, id: String) {
+    let Some((app, exe, _, _)) = find(st, &id) else {
+        return;
+    };
+    run_job(ui, st, move || {
+        let dir = match shortcut::desktop() {
+            Ok(d) => d,
+            Err(e) => return e,
+        };
+        match shortcut::create(&dir, &clean_filename(&app.name), &exe) {
+            Ok(true) => format!("Raccourci « {} » ajouté sur le Bureau.", app.name),
+            Ok(false) => format!(
+                "Un raccourci « {} » existe déjà sur le Bureau : je n'y touche pas.",
+                app.name
+            ),
+            Err(e) => e,
+        }
+    });
+}
+
+fn on_update_self(ui: &Weak<MainWindow>, st: &State, tag: String) {
+    let ui2 = ui.clone();
+    run_job(ui, st, move || {
+        let exe = match std::env::current_exe() {
+            Ok(e) => e,
+            Err(e) => return format!("Programme introuvable : {e}"),
+        };
+        say(&ui2, "Téléchargement du nouveau launcher…");
+        match net::install_exe(&exe, "Le launcher", SELF_REPO, SELF_ASSET, &tag, false) {
+            Ok(()) => {
+                let _ = std::process::Command::new(&exe).spawn();
+                let _ = slint::invoke_from_event_loop(|| {
+                    let _ = slint::quit_event_loop();
+                });
+                "Launcher mis à jour, redémarrage…".to_string()
+            }
+            Err(e) => e,
+        }
+    });
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    if let Ok(exe) = std::env::current_exe() {
+        net::cleanup_old(&exe);
+    }
+    let home = store::home();
+    let apps = catalog::offline(&store::cache_path(&home));
+    let st: State = Arc::new(Mutex::new(Shared {
+        installed: store::load(&home),
+        home,
+        apps,
+        latest: HashMap::new(),
+        busy: false,
+    }));
+
+    let ui = MainWindow::new()?;
+    ui.set_launcher_version(VERSION.into());
+    let weak = ui.as_weak();
+    push_rows(&weak, &st);
+
+    ui.on_primary({
+        let (w, s) = (weak.clone(), st.clone());
+        move |id| on_primary(&w, &s, id.to_string())
+    });
+    ui.on_shortcut({
+        let (w, s) = (weak.clone(), st.clone());
+        move |id| on_shortcut(&w, &s, id.to_string())
+    });
+    ui.on_update_self({
+        let (w, s) = (weak.clone(), st.clone());
+        move || {
+            if let Some(ui) = w.upgrade() {
+                on_update_self(&w, &s, ui.get_self_update().to_string());
+            }
+        }
+    });
+
+    refresh(weak, st);
+    ui.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choix_du_bouton() {
+        assert_eq!(decide(false, None, Some("v1.0.0")), Action::Install);
+        assert_eq!(decide(false, Some("1.0.0"), None), Action::Install);
+        assert_eq!(
+            decide(true, Some("0.15.0"), Some("v0.16.0")),
+            Action::Update
+        );
+        assert_eq!(
+            decide(true, Some("0.16.0"), Some("v0.16.0")),
+            Action::Launch
+        );
+        assert_eq!(decide(true, Some("0.16.0"), None), Action::Launch); // hors ligne
+        assert_eq!(decide(true, None, Some("v0.16.0")), Action::Update);
+        assert_eq!(decide(true, None, None), Action::Launch);
+    }
+
+    /// Installation réelle (réseau) de Spodeeze dans un dossier temporaire, puis lancement de 4 s.
+    /// Les données de l'appli (APPDATA) sont aussi redirigées vers le dossier temporaire.
+    #[test]
+    #[ignore]
+    fn installe_et_lance_spodeeze() {
+        let d = std::env::temp_dir().join(format!("launcher-reel-{}", std::process::id()));
+        let app = catalog::embedded().remove(0);
+        let exe = store::exe_path(&d, &app);
+        let tag = net::latest_tag(&app.repo).unwrap();
+        net::install_exe(&exe, &app.name, &app.repo, &app.asset, &tag, true).unwrap();
+        let mut m = HashMap::new();
+        m.insert(app.id.clone(), trim_v(&tag).to_string());
+        store::save(&d, &m).unwrap();
+        assert_eq!(store::load(&d), m);
+        let mut child = std::process::Command::new(&exe)
+            .current_dir(exe.parent().unwrap())
+            .env("APPDATA", d.join("roaming"))
+            .env("LOCALAPPDATA", d.join("local"))
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        let vivant = child.try_wait().unwrap().is_none();
+        let occupe = net::is_running(&exe);
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(vivant, "Spodeeze s'est arrêté tout de suite");
+        assert!(occupe);
+    }
+
+    #[test]
+    fn noms_de_fichier() {
+        assert_eq!(clean_filename("A/B:c"), "A_B_c");
+        assert_eq!(clean_filename("Spodeeze"), "Spodeeze");
+    }
+}

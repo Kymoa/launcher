@@ -1,0 +1,123 @@
+//! Catalogue des applications (`apps.json`). Lu depuis GitHub ; secours : dernière copie
+//! enregistrée, puis copie intégrée au programme.
+
+use serde::Deserialize;
+use std::path::Path;
+
+pub const REMOTE_URL: &str = "https://raw.githubusercontent.com/wofime/launcher/main/apps.json";
+const EMBEDDED: &str = include_str!("../apps.json");
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct App {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// `proprietaire/nom`
+    pub repo: String,
+    /// Nom exact du .exe joint à chaque version
+    pub asset: String,
+}
+
+#[derive(Deserialize)]
+struct File {
+    apps: Vec<serde_json::Value>,
+}
+
+fn safe_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !s.starts_with('.')
+}
+
+/// Le catalogue vient d'Internet : on refuse tout ce qui pourrait sortir du dossier d'installation.
+fn valid(a: &App) -> bool {
+    let repo_ok = a
+        .repo
+        .split_once('/')
+        .is_some_and(|(o, n)| safe_name(o) && safe_name(n) && !n.contains('/'));
+    a.id.len() <= 40
+        && a.id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+        && !a.id.is_empty()
+        && !a.name.trim().is_empty()
+        && repo_ok
+        && safe_name(&a.asset)
+        && a.asset.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// Lit un catalogue ; les entrées invalides sont ignorées. Erreur s'il n'en reste aucune.
+pub fn parse(json: &str) -> Result<Vec<App>, String> {
+    let file: File =
+        serde_json::from_str(json).map_err(|e| format!("catalogue illisible : {e}"))?;
+    let mut apps: Vec<App> = Vec::new();
+    for v in file.apps {
+        if let Ok(a) = serde_json::from_value::<App>(v) {
+            if valid(&a) && !apps.iter().any(|x| x.id == a.id) {
+                apps.push(a);
+            }
+        }
+    }
+    if apps.is_empty() {
+        return Err("catalogue vide".into());
+    }
+    Ok(apps)
+}
+
+pub fn embedded() -> Vec<App> {
+    parse(EMBEDDED).expect("apps.json intégré invalide")
+}
+
+/// Copie locale (dernier catalogue réussi), sinon catalogue intégré.
+pub fn offline(cache: &Path) -> Vec<App> {
+    std::fs::read_to_string(cache)
+        .ok()
+        .and_then(|s| parse(&s).ok())
+        .unwrap_or_else(embedded)
+}
+
+/// Télécharge le catalogue ; en cas de succès, garde une copie pour le mode hors-ligne.
+pub fn fetch(cache: &Path) -> Result<Vec<App>, String> {
+    let text = crate::net::curl(&["-fsSL", "--max-time", "20", REMOTE_URL])?;
+    let apps = parse(&text)?;
+    let _ = std::fs::write(cache, text);
+    Ok(apps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_catalogue_integre_est_valide() {
+        let apps = embedded();
+        assert_eq!(apps[0].id, "spodeeze");
+        assert_eq!(apps[0].asset, "Spodeeze.exe");
+    }
+
+    #[test]
+    fn entrees_dangereuses_ignorees() {
+        let j = r#"{"apps":[
+          {"id":"ok","name":"Ok","repo":"a/b","asset":"Ok.exe"},
+          {"id":"../x","name":"X","repo":"a/b","asset":"X.exe"},
+          {"id":"y","name":"Y","repo":"a/b","asset":"..\\Y.exe"},
+          {"id":"z","name":"Z","repo":"a/b/c","asset":"Z.exe"},
+          {"id":"w","name":"W","repo":"a/b","asset":"W.zip"},
+          {"id":"ok","name":"Doublon","repo":"a/b","asset":"Ok.exe"},
+          {"nom":"cassée"}
+        ]}"#;
+        let apps = parse(j).unwrap();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].name, "Ok");
+        assert_eq!(apps[0].description, "");
+    }
+
+    #[test]
+    fn catalogue_vide_ou_casse() {
+        assert!(parse(r#"{"apps":[]}"#).is_err());
+        assert!(parse("pas du json").is_err());
+    }
+}
