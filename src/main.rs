@@ -66,21 +66,28 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
             let latest = sh.latest.get(&a.id).map(String::as_str);
             let exists = exe.exists();
             let action = decide(exists, inst, latest);
-            let version = match (exists, inst, latest) {
-                (false, _, Some(l)) => format!("Pas installée · dernière version : {}", trim_v(l)),
-                (false, _, None) => "Pas installée".to_string(),
-                (true, Some(i), Some(l)) if action == Action::Update => {
-                    format!("Installée : {i} · disponible : {}", trim_v(l))
-                }
-                (true, Some(i), _) => format!("Installée : {i}"),
-                (true, None, _) => "Installée (version inconnue)".to_string(),
+            let installed = match (exists, inst) {
+                (true, Some(i)) => i.to_string(),
+                (true, None) => "inconnue".to_string(),
+                (false, _) => "—".to_string(),
             };
+            let state = match (action, latest) {
+                (Action::Install, _) => "Pas installée",
+                (Action::Update, _) => "Mise à jour disponible",
+                (Action::Launch, Some(_)) => "À jour",
+                (Action::Launch, None) => "Installée",
+            };
+            let (r, g, b) = catalog::accent_rgb(a.accent.as_deref());
             AppRow {
                 id: a.id.as_str().into(),
                 name: a.name.as_str().into(),
                 description: a.description.as_str().into(),
-                version: version.into(),
+                initial: a.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into(),
+                accent: slint::Color::from_rgb_u8(r, g, b),
+                installed: installed.into(),
+                latest: latest.map(|l| trim_v(l).to_string()).unwrap_or_else(|| "—".into()).into(),
                 action: action as i32,
+                state: state.into(),
                 can_shortcut: exists,
             }
         })

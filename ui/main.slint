@@ -1,41 +1,65 @@
-import { ScrollView } from "std-widgets.slint";
+// Direction : noir profond + orange vif et halo (Paladium), boutons « blocs » épais, angles
+// francs et horizon en pixels (Natyra). Une seule chose domine : le bouton de l'appli choisie.
 
 global Theme {
-    out property <color> bg: #0b0b11;
-    out property <color> surface: #14141c;
-    out property <color> surface-2: #1c1c27;
-    out property <color> border: #ffffff14;
-    out property <color> text: #f5f5fa;
-    out property <color> text-muted: #a3a3bb;
-    out property <color> text-faint: #6f6f88;
-    out property <color> accent: #8b5cf6;
-    out property <color> warn: #f59e0b;
+    out property <color> rail: #0d0d0d;
+    out property <color> bg: #141414;
+    out property <color> line: #ffffff17;
+    out property <color> text: #ffffff;
+    out property <color> text-muted: #b4b4b4;
+    out property <color> text-faint: #8c8c8c;
+    out property <color> ok: #4ade80;
+    out property <color> warn: #fbbf24;
+    out property <length> radius: 6px;
 }
 
 export struct AppRow {
     id: string,
     name: string,
     description: string,
-    version: string,
+    initial: string,
+    accent: color,
+    installed: string,
+    latest: string,
     // 0 = Installer, 1 = Mettre à jour, 2 = Lancer
     action: int,
+    state: string,
     can-shortcut: bool,
 }
 
-component BigButton inherits Rectangle {
+// Bouton « bloc » : face + tranche épaisse en dessous, qui s'enfonce au clic.
+component ChunkButton inherits Rectangle {
     in property <string> label;
-    in property <color> tint: Theme.accent;
+    in property <color> tint;
     in property <bool> enabled: true;
+    in property <bool> filled: true;
     callback clicked;
-    width: 150px;
-    height: 42px;
-    border-radius: 10px;
-    background: !enabled ? Theme.surface-2 : ta.has-hover ? tint.brighter(0.2) : tint;
-    Text {
-        text: root.label;
-        color: root.enabled ? #ffffff : Theme.text-faint;
-        font-size: 14px;
-        font-weight: 600;
+    height: 60px;
+    min-width: 170px;
+    preferred-width: 250px;
+
+    Rectangle {
+        y: 5px;
+        height: root.height - 5px;
+        border-radius: Theme.radius;
+        background: !root.enabled ? #1b1b1b : root.filled ? root.tint.darker(0.5) : #ffffff24;
+    }
+    Rectangle {
+        y: ta.pressed && root.enabled ? 4px : 0px;
+        height: root.height - 5px;
+        border-radius: Theme.radius;
+        background: !root.enabled ? #2a2a2a : root.filled ? (ta.has-hover ? root.tint.brighter(0.15) : root.tint) : (ta.has-hover ? #ffffff1f : #ffffff0d);
+        drop-shadow-blur: root.filled && root.enabled ? 30px : 0px;
+        drop-shadow-color: root.tint.with-alpha(0.5);
+        animate y { duration: 80ms; }
+        animate background { duration: 120ms; }
+        Text {
+            text: root.label;
+            color: root.enabled ? Theme.text : Theme.text-faint;
+            font-size: root.filled ? 19px : 15px;
+            font-weight: 800;
+            letter-spacing: 1px;
+        }
     }
     ta := TouchArea {
         enabled: root.enabled;
@@ -44,61 +68,75 @@ component BigButton inherits Rectangle {
     }
 }
 
-component Card inherits Rectangle {
+component RailItem inherits Rectangle {
     in property <AppRow> app;
-    in property <bool> busy;
-    callback primary;
-    callback shortcut;
-    background: Theme.surface;
-    border-radius: 14px;
-    border-width: 1px;
-    border-color: Theme.border;
+    in property <bool> selected;
+    callback chosen;
+    height: 68px;
+    background: root.selected ? #ffffff10 : ta.has-hover ? #ffffff08 : transparent;
+    animate background { duration: 120ms; }
+    Rectangle {
+        x: 0;
+        width: 3px;
+        background: root.app.accent;
+        visible: root.selected;
+    }
     HorizontalLayout {
-        padding: 18px;
-        spacing: 16px;
-        VerticalLayout {
-            spacing: 4px;
-            alignment: start;
-            horizontal-stretch: 1;
-            Text { text: root.app.name; color: Theme.text; font-size: 17px; font-weight: 700; }
-            Text { text: root.app.description; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
-            Text { text: root.app.version; color: Theme.text-faint; font-size: 12px; }
-            if root.app.can-shortcut: Rectangle {
-                height: 22px;
-                Text {
-                    x: 0;
-                    text: "Ajouter un raccourci sur le Bureau";
-                    color: sc.has-hover ? Theme.accent.brighter(0.3) : Theme.accent;
-                    font-size: 12px;
-                    horizontal-alignment: left;
-                }
-                sc := TouchArea {
-                    enabled: !root.busy;
-                    mouse-cursor: pointer;
-                    width: 240px;
-                    x: 0;
-                    clicked => { root.shortcut(); }
-                }
+        padding-left: 20px;
+        padding-right: 16px;
+        spacing: 14px;
+        alignment: start;
+        Rectangle {
+            width: 42px;
+            height: 42px;
+            y: (root.height - self.height) / 2;
+            border-radius: 5px;
+            background: root.app.accent;
+            Text {
+                text: root.app.initial;
+                color: Theme.text;
+                font-size: 22px;
+                font-weight: 800;
             }
         }
         VerticalLayout {
             alignment: center;
-            BigButton {
-                label: root.busy ? "Patiente…" : root.app.action == 0 ? "Installer" : root.app.action == 1 ? "Mettre à jour" : "Lancer";
-                tint: root.app.action == 1 ? Theme.warn : Theme.accent;
-                enabled: !root.busy;
-                clicked => { root.primary(); }
+            spacing: 3px;
+            Text { text: root.app.name; color: Theme.text; font-size: 15px; font-weight: 700; overflow: elide; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    y: 3px;
+                    border-radius: 2px;
+                    background: root.app.action == 1 ? Theme.warn : root.app.action == 2 ? Theme.ok : Theme.text-faint;
+                }
+                Text { text: root.app.state; color: Theme.text-muted; font-size: 12px; overflow: elide; }
             }
         }
     }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+component Stat inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 4px;
+    Text { text: root.label; color: Theme.text-faint; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; }
+    Text { text: root.value; color: Theme.text; font-size: 20px; font-weight: 700; }
 }
 
 export component MainWindow inherits Window {
     title: "Launcher";
-    min-width: 480px;
-    min-height: 420px;
-    preferred-width: 580px;
-    preferred-height: 640px;
+    min-width: 780px;
+    min-height: 520px;
+    preferred-width: 980px;
+    preferred-height: 620px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
 
@@ -112,55 +150,172 @@ export component MainWindow inherits Window {
     callback shortcut(string);
     callback update-self();
 
-    VerticalLayout {
-        padding: 24px;
-        spacing: 16px;
-        VerticalLayout {
-            spacing: 2px;
-            Text { text: "Mes applications"; color: Theme.text; font-size: 24px; font-weight: 700; }
-            Text { text: "Installe, mets à jour et lance tout depuis ici."; color: Theme.text-muted; font-size: 13px; }
-        }
-        ScrollView {
-            vertical-stretch: 1;
+    in-out property <int> selected: 0;
+    property <int> sel: root.selected < root.rows.length ? root.selected : 0;
+    property <AppRow> cur: root.rows[root.sel];
+
+    HorizontalLayout {
+        // ── Colonne de gauche : les applications ─────────────────────────────
+        Rectangle {
+            width: 280px;
+            background: Theme.rail;
             VerticalLayout {
-                spacing: 12px;
-                alignment: start;
-                for row[i] in root.rows: Card {
-                    app: row;
-                    busy: root.busy;
-                    primary => { root.primary(row.id); }
-                    shortcut => { root.shortcut(row.id); }
+                padding-top: 26px;
+                padding-bottom: 18px;
+                spacing: 20px;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    spacing: 10px;
+                    alignment: start;
+                    Rectangle {
+                        width: 14px;
+                        height: 14px;
+                        y: 4px;
+                        background: root.cur.accent;
+                        border-radius: 2px;
+                    }
+                    Text { text: "LAUNCHER"; color: Theme.text; font-size: 17px; font-weight: 800; letter-spacing: 3px; }
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        for app[i] in root.rows: RailItem {
+                            app: app;
+                            selected: i == root.sel;
+                            chosen => { root.selected = i; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 10px;
+                    if root.self-update != "": ChunkButton {
+                        label: "MISE À JOUR DU LAUNCHER";
+                        tint: Theme.warn;
+                        filled: false;
+                        height: 46px;
+                        min-width: 0px;
+                        enabled: !root.busy;
+                        clicked => { root.update-self(); }
+                    }
+                    Text { text: "Launcher v" + root.launcher-version; color: Theme.text-faint; font-size: 12px; }
                 }
             }
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
         }
+
+        // ── Zone principale : l'appli choisie ────────────────────────────────
         Rectangle {
-            height: 1px;
-            background: Theme.border;
-        }
-        HorizontalLayout {
-            spacing: 12px;
-            alignment: space-between;
+            horizontal-stretch: 1;
+            clip: true;
+            background: @linear-gradient(165deg, root.cur.accent.with-alpha(0.30) 0%, Theme.bg 58%);
+
+            // Grande initiale en filigrane
             Text {
-                text: root.status;
-                color: Theme.text-muted;
-                font-size: 13px;
-                wrap: word-wrap;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
+                x: parent.width - self.width + 40px;
+                y: -60px;
+                text: root.cur.initial;
+                font-size: 460px;
+                font-weight: 800;
+                color: root.cur.accent.with-alpha(0.09);
             }
-            if root.self-update != "": BigButton {
-                label: "Mettre à jour le launcher";
-                width: 190px;
-                height: 34px;
-                tint: Theme.warn;
-                enabled: !root.busy;
-                clicked => { root.update-self(); }
+            // Horizon en blocs
+            for i in 48: Rectangle {
+                x: i * (parent.width / 48);
+                width: parent.width / 48;
+                height: 24px + 6px * Math.round(5 * Math.abs(Math.sin((i * 109 + 34) * 1deg)) * (0.55 + 0.45 * Math.abs(Math.sin(i * 21 * 1deg))));
+                y: parent.height - self.height;
+                background: root.cur.accent.mix(Theme.bg, 0.86);
             }
-            Text {
-                text: "Launcher v" + root.launcher-version;
-                color: Theme.text-faint;
-                font-size: 12px;
-                vertical-alignment: center;
+
+            VerticalLayout {
+                padding: 44px;
+                padding-bottom: 76px;
+                spacing: 0px;
+                Rectangle { vertical-stretch: 1; }
+                Text {
+                    text: root.cur.action == 0 ? "PAS ENCORE INSTALLÉE" : root.cur.action == 1 ? "MISE À JOUR DISPONIBLE" : "PRÊTE À LANCER";
+                    color: root.cur.action == 1 ? Theme.warn : root.cur.accent.brighter(0.3);
+                    font-size: 12px;
+                    font-weight: 800;
+                    letter-spacing: 2px;
+                }
+                Text {
+                    text: root.cur.name;
+                    color: Theme.text;
+                    font-size: 64px;
+                    font-weight: 800;
+                    overflow: elide;
+                }
+                Rectangle { height: 8px; }
+                Text {
+                    text: root.cur.description;
+                    color: Theme.text-muted;
+                    font-size: 17px;
+                    wrap: word-wrap;
+                    max-width: 520px;
+                }
+                Rectangle { height: 26px; }
+                HorizontalLayout {
+                    spacing: 44px;
+                    alignment: start;
+                    Stat { label: "INSTALLÉE"; value: root.cur.installed; }
+                    Stat { label: "DERNIÈRE VERSION"; value: root.cur.latest; }
+                }
+                Rectangle { height: 32px; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    alignment: start;
+                    ChunkButton {
+                        label: root.busy ? "EN COURS…" : root.cur.action == 0 ? "INSTALLER" : root.cur.action == 1 ? "METTRE À JOUR" : "LANCER";
+                        tint: root.cur.accent;
+                        enabled: !root.busy;
+                        clicked => { root.primary(root.cur.id); }
+                    }
+                    if root.cur.can-shortcut: ChunkButton {
+                        label: "RACCOURCI BUREAU";
+                        tint: root.cur.accent;
+                        filled: false;
+                        min-width: 100px;
+                        preferred-width: 210px;
+                        enabled: !root.busy;
+                        clicked => { root.shortcut(root.cur.id); }
+                    }
+                }
+                Rectangle { height: 40px; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        y: 5px;
+                        border-radius: 2px;
+                        background: root.busy ? Theme.warn : Theme.ok;
+                    }
+                    Text {
+                        text: root.status;
+                        color: Theme.text-muted;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            // Barre de progression sans fin pendant un téléchargement
+            if root.busy: Rectangle {
+                y: parent.height - 4px;
+                height: 4px;
+                clip: true;
+                property <duration> t: animation-tick();
+                Rectangle {
+                    width: parent.width * 0.3;
+                    x: -self.width + (parent.width + self.width) * Math.mod(parent.t / 1.3s, 1.0);
+                    background: root.cur.accent.brighter(0.2);
+                }
             }
         }
     }

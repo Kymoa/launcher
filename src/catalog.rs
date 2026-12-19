@@ -17,6 +17,9 @@ pub struct App {
     pub repo: String,
     /// Nom exact du .exe joint à chaque version
     pub asset: String,
+    /// Couleur de l'appli, « #RRGGBB » (facultatif)
+    #[serde(default)]
+    pub accent: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -119,5 +122,34 @@ mod tests {
     fn catalogue_vide_ou_casse() {
         assert!(parse(r#"{"apps":[]}"#).is_err());
         assert!(parse("pas du json").is_err());
+    }
+}
+
+/// Orange par défaut (accent du launcher).
+const DEFAULT_ACCENT: (u8, u8, u8) = (0xFF, 0x5C, 0x00);
+
+/// « #RRGGBB » en couleur ; toute autre valeur donne la couleur par défaut.
+pub fn accent_rgb(s: Option<&str>) -> (u8, u8, u8) {
+    let Some(h) = s.and_then(|s| s.strip_prefix('#')).filter(|h| h.len() == 6 && h.is_ascii()) else {
+        return DEFAULT_ACCENT;
+    };
+    match (u8::from_str_radix(&h[0..2], 16), u8::from_str_radix(&h[2..4], 16), u8::from_str_radix(&h[4..6], 16)) {
+        (Ok(r), Ok(g), Ok(b)) => (r, g, b),
+        _ => DEFAULT_ACCENT,
+    }
+}
+
+#[cfg(test)]
+mod tests_accent {
+    use super::*;
+
+    #[test]
+    fn couleurs_d_accent() {
+        assert_eq!(accent_rgb(Some("#8b5cf6")), (0x8b, 0x5c, 0xf6));
+        assert_eq!(accent_rgb(None), DEFAULT_ACCENT);
+        assert_eq!(accent_rgb(Some("violet")), DEFAULT_ACCENT);
+        assert_eq!(accent_rgb(Some("#12345")), DEFAULT_ACCENT);
+        assert_eq!(accent_rgb(Some("#zzzzzz")), DEFAULT_ACCENT);
+        assert_eq!(accent_rgb(Some("#éééé")), DEFAULT_ACCENT);
     }
 }

@@ -5,7 +5,8 @@
       "name": "Spodeeze",
       "description": "Lecteur musical : bibliothèque, playlists, paroles, égaliseur.",
       "repo": "wofime/spodeeze",
-      "asset": "Spodeeze.exe"
+      "asset": "Spodeeze.exe",
+      "accent": "#8b5cf6"
     }
   ]
 }

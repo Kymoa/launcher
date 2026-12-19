@@ -24,6 +24,7 @@ Pas besoin de recompiler : il suffit d'ajouter une entrée dans [`apps.json`](ap
 - `id` : minuscules, chiffres, `-` ou `_` (nom du dossier d'installation).
 - `repo` : dépôt GitHub public `proprietaire/nom`.
 - `asset` : nom **exact** du `.exe` joint à chaque version.
+- `accent` (facultatif) : couleur de l'appli, `#RRGGBB` (orange par défaut).
 
 Le dépôt de l'application doit publier ses versions sur des étiquettes `vX.Y.Z` avec cet `.exe` en pièce jointe (voir `.github/workflows/release.yml` comme modèle).
 
