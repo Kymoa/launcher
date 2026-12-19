@@ -156,6 +156,7 @@ export component MainWindow inherits Window {
     callback primary(string);
     callback shortcut(string);
     callback update-self();
+    callback check-updates();
 
     property <float> kk: Math.min(1.8, Math.max(1.0, Math.min(root.width / 860px, root.height / 540px)));
     init => { S.k = root.kk; }
@@ -211,6 +212,14 @@ export component MainWindow inherits Window {
                         min-width: 0px;
                         enabled: !root.busy;
                         clicked => { root.update-self(); }
+                    }
+                    ChunkButton {
+                        label: "VÉRIFIER LES MISES À JOUR";
+                        filled: false;
+                        height: 40px * S.k;
+                        min-width: 0px;
+                        enabled: !root.busy;
+                        clicked => { root.check-updates(); }
                     }
                     Text { text: "Launcher v" + root.launcher-version; color: Theme.text-faint; font-size: 12px * S.k; }
                 }

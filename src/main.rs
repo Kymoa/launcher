@@ -179,6 +179,7 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
             .collect();
         let me = std::thread::spawn(|| net::latest_tag(SELF_REPO));
         let mut any_ok = false;
+        let mut has_update = false;
         for h in handles {
             if let Ok((id, Ok(tag))) = h.join() {
                 lock(&st).latest.insert(id, tag);
@@ -188,6 +189,7 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
         if let Ok(Ok(tag)) = me.join() {
             any_ok = true;
             if version::newer(&tag, VERSION) {
+                has_update = true;
                 let ui2 = ui.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = ui2.upgrade() {
@@ -197,12 +199,17 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
             }
         }
         sync_installed_versions(&st);
+        if build_rows(&lock(&st)).iter().any(|r| r.action == 1) {
+            has_update = true;
+        }
         push_rows(&ui, &st);
         if !quiet {
             say(
                 &ui,
-                if online || any_ok {
-                    "Prêt."
+                if has_update {
+                    "Mises à jour disponibles."
+                } else if online || any_ok {
+                    "Tout est à jour."
                 } else {
                     "Pas de connexion : tu peux lancer ce qui est déjà installé."
                 },
@@ -379,6 +386,14 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_shortcut({
         let (w, s) = (weak.clone(), st.clone());
         move |id| on_shortcut(&w, &s, id.to_string())
+    });
+    ui.on_check_updates({
+        let (w, s) = (weak.clone(), st.clone());
+        move || {
+            if !lock(&s).busy {
+                refresh(w.clone(), s.clone(), false);
+            }
+        }
     });
     ui.on_update_self({
         let (w, s) = (weak.clone(), st.clone());
