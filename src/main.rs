@@ -159,9 +159,11 @@ fn run_job(ui: &Weak<MainWindow>, st: &State, job: impl FnOnce() -> String + Sen
 }
 
 /// Au démarrage : catalogue en ligne, dernières versions, version du launcher.
-fn refresh(ui: Weak<MainWindow>, st: State) {
+fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
     std::thread::spawn(move || {
-        say(&ui, "Vérification des mises à jour…");
+        if !quiet {
+            say(&ui, "Vérification des mises à jour…");
+        }
         let home = lock(&st).home.clone();
         let online = match catalog::fetch(&store::cache_path(&home)) {
             Ok(apps) => {
@@ -196,14 +198,16 @@ fn refresh(ui: Weak<MainWindow>, st: State) {
         }
         sync_installed_versions(&st);
         push_rows(&ui, &st);
-        say(
-            &ui,
-            if online || any_ok {
-                "Prêt."
-            } else {
-                "Pas de connexion : tu peux lancer ce qui est déjà installé."
-            },
-        );
+        if !quiet {
+            say(
+                &ui,
+                if online || any_ok {
+                    "Prêt."
+                } else {
+                    "Pas de connexion : tu peux lancer ce qui est déjà installé."
+                },
+            );
+        }
     });
 }
 
@@ -406,9 +410,25 @@ fn main() -> Result<(), slint::PlatformError> {
         );
     }
 
-    refresh(weak, st);
+    // Le launcher reste parfois ouvert longtemps : on revérifie les versions toutes les 5 min.
+    let recheck = slint::Timer::default();
+    {
+        let (w, s) = (weak.clone(), st.clone());
+        recheck.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(300),
+            move || {
+                if !lock(&s).busy {
+                    refresh(w.clone(), s.clone(), true);
+                }
+            },
+        );
+    }
+
+    refresh(weak, st, false);
     let result = ui.run();
     drop(timer);
+    drop(recheck);
     result
 }
 
