@@ -45,8 +45,9 @@ component ChunkButton inherits Rectangle {
     in property <bool> filled: true;
     callback clicked;
     height: 60px * S.k;
-    min-width: 170px * S.k;
-    preferred-width: 250px * S.k;
+    // Le bouton est toujours assez large pour son texte
+    min-width: Math.max(170px * S.k, txt.preferred-width + 48px * S.k);
+    preferred-width: Math.max(250px * S.k, txt.preferred-width + 48px * S.k);
 
     Rectangle {
         y: 5px * S.k;
@@ -63,7 +64,7 @@ component ChunkButton inherits Rectangle {
         drop-shadow-color: root.tint.with-alpha(0.5);
         animate y { duration: 80ms; }
         animate background { duration: 120ms; }
-        Text {
+        txt := Text {
             text: root.label;
             color: !root.enabled ? Theme.text-faint : root.filled ? root.on-tint : Theme.text;
             font-size: (root.filled ? 19px : 15px) * S.k;
@@ -332,7 +333,6 @@ export component MainWindow inherits Window {
                         label: "RACCOURCI BUREAU";
                         tint: root.cur.accent;
                         filled: false;
-                        min-width: 100px * S.k;
                         preferred-width: 210px * S.k;
                         enabled: !root.busy;
                         clicked => { root.shortcut(root.cur.id); }
@@ -380,27 +380,30 @@ export component MainWindow inherits Window {
                             font-size: 15px * S.k;
                             wrap: word-wrap;
                         }
-                        HorizontalLayout {
-                            spacing: 16px * S.k;
+                        VerticalLayout {
+                            spacing: 12px * S.k;
                             alignment: start;
+                            HorizontalLayout {
+                                alignment: start;
                             ChunkButton {
                                 label: "VÉRIFIER LES MISES À JOUR";
                                 filled: false;
                                 height: 46px * S.k;
-                                min-width: 100px * S.k;
                                 preferred-width: 300px * S.k;
                                 enabled: !root.busy;
                                 clicked => { root.check-updates(); }
                             }
-                            if root.self-update != "": ChunkButton {
-                                label: "METTRE À JOUR LE LAUNCHER";
-                                tint: Theme.warn;
-                                on-tint: #000000;
-                                height: 46px * S.k;
-                                min-width: 100px * S.k;
-                                preferred-width: 320px * S.k;
-                                enabled: !root.busy;
-                                clicked => { root.update-self(); }
+                            }
+                            if root.self-update != "": HorizontalLayout {
+                                alignment: start;
+                                ChunkButton {
+                                    label: "METTRE À JOUR LE LAUNCHER";
+                                    tint: Theme.warn;
+                                    on-tint: #000000;
+                                    height: 46px * S.k;
+                                    enabled: !root.busy;
+                                    clicked => { root.update-self(); }
+                                }
                             }
                         }
                         Rectangle { height: 12px * S.k; }
@@ -420,7 +423,6 @@ export component MainWindow inherits Window {
                                 label: "CHOISIR UN DOSSIER…";
                                 filled: false;
                                 height: 46px * S.k;
-                                min-width: 100px * S.k;
                                 preferred-width: 300px * S.k;
                                 enabled: !root.busy;
                                 clicked => { root.choose-folder(); }
@@ -429,7 +431,6 @@ export component MainWindow inherits Window {
                                 label: "PAR DÉFAUT";
                                 filled: false;
                                 height: 46px * S.k;
-                                min-width: 100px * S.k;
                                 preferred-width: 200px * S.k;
                                 enabled: !root.busy;
                                 clicked => { root.reset-folder(); }
@@ -444,7 +445,6 @@ export component MainWindow inherits Window {
                                 label: root.full-screen ? "QUITTER LE PLEIN ÉCRAN (F11)" : "PLEIN ÉCRAN (F11)";
                                 filled: false;
                                 height: 46px * S.k;
-                                min-width: 100px * S.k;
                                 preferred-width: 360px * S.k;
                                 clicked => { root.full-screen = !root.full-screen; }
                             }

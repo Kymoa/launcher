@@ -5,6 +5,7 @@ mod net;
 mod shortcut;
 mod store;
 mod version;
+mod winicon;
 
 use catalog::App;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
@@ -572,10 +573,19 @@ fn main() -> Result<(), slint::PlatformError> {
         );
     }
 
+    // Icône de la barre des tâches, une fois la fenêtre ouverte
+    let icon_timer = slint::Timer::default();
+    icon_timer.start(
+        slint::TimerMode::SingleShot,
+        std::time::Duration::from_millis(400),
+        winicon::apply,
+    );
+
     refresh(weak, st, false);
     let result = ui.run();
     drop(timer);
     drop(recheck);
+    drop(icon_timer);
     result
 }
 
