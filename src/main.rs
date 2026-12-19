@@ -58,7 +58,30 @@ fn trim_v(t: &str) -> &str {
     t.trim_start_matches('v')
 }
 
-fn build_rows(sh: &Shared) -> Vec<AppRow> {
+thread_local! {
+    /// Logos déjà décodés (clé : fichier, taille, date). Seul le fil de l interface y touche.
+    static ICONS: std::cell::RefCell<HashMap<PathBuf, (u64, std::time::SystemTime, slint::Image)>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// Logo d une appli s il est téléchargé (à appeler depuis le fil de l interface).
+fn load_icon(path: &std::path::Path) -> Option<slint::Image> {
+    let meta = std::fs::metadata(path).ok()?;
+    let key = (meta.len(), meta.modified().ok()?);
+    ICONS.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some((l, m, img)) = c.get(path) {
+            if (*l, *m) == key {
+                return Some(img.clone());
+            }
+        }
+        let img = slint::Image::load_from_path(path).ok()?;
+        c.insert(path.to_path_buf(), (key.0, key.1, img.clone()));
+        Some(img)
+    })
+}
+
+fn build_rows(sh: &Shared, icons: bool) -> Vec<AppRow> {
     sh.apps
         .iter()
         .map(|a| {
@@ -84,7 +107,14 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
                 from_app.as_deref(),
                 a.accent.as_deref(),
             ));
+            let icon = if icons {
+                load_icon(&store::icon_path(&sh.home, &a.id))
+            } else {
+                None
+            };
             AppRow {
+                has_icon: icon.is_some(),
+                icon: icon.unwrap_or_default(),
                 id: a.id.as_str().into(),
                 name: a.name.as_str().into(),
                 description: a.description.as_str().into(),
@@ -111,10 +141,10 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
 }
 
 fn push_rows(ui: &Weak<MainWindow>, st: &State) {
-    let rows = build_rows(&lock(st));
-    let ui = ui.clone();
+    let (ui, st) = (ui.clone(), st.clone());
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(w) = ui.upgrade() {
+            let rows = build_rows(&lock(&st), true);
             w.set_rows(ModelRc::new(VecModel::from(rows)));
         }
     });
@@ -174,6 +204,23 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
             Err(_) => false,
         };
         let apps = lock(&st).apps.clone();
+        // Logos : téléchargés une fois, puis rafraîchis au bout d une semaine.
+        let icon_jobs: Vec<_> = apps
+            .iter()
+            .filter_map(|a| {
+                let url = a.icon.clone()?;
+                let dest = store::icon_path(&home, &a.id);
+                let frais = std::fs::metadata(&dest)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age < std::time::Duration::from_secs(7 * 24 * 3600));
+                if frais {
+                    return None;
+                }
+                Some(std::thread::spawn(move || net::download_icon(&url, &dest)))
+            })
+            .collect();
         let handles: Vec<_> = apps
             .into_iter()
             .map(|a| std::thread::spawn(move || (a.id.clone(), net::latest_tag(&a.repo))))
@@ -199,8 +246,11 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
                 });
             }
         }
+        for j in icon_jobs {
+            let _ = j.join();
+        }
         sync_installed_versions(&st);
-        if build_rows(&lock(&st)).iter().any(|r| r.action == 1) {
+        if build_rows(&lock(&st), false).iter().any(|r| r.action == 1) {
             has_update = true;
         }
         push_rows(&ui, &st);
@@ -495,7 +545,7 @@ fn main() -> Result<(), slint::PlatformError> {
             slint::TimerMode::Repeated,
             std::time::Duration::from_secs(2),
             move || {
-                let rows = build_rows(&lock(&s));
+                let rows = build_rows(&lock(&s), true);
                 let sig: Vec<_> = rows.iter().map(|r| (r.id.clone(), r.accent)).collect();
                 if sig != last {
                     last = sig;

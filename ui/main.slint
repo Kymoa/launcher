@@ -32,6 +32,8 @@ export struct AppRow {
     action: int,
     state: string,
     can-shortcut: bool,
+    icon: image,
+    has-icon: bool,
 }
 
 // Bouton « bloc » : face + tranche épaisse en dessous, qui s'enfonce au clic.
@@ -99,8 +101,14 @@ component RailItem inherits Rectangle {
             height: 42px * S.k;
             y: (root.height - self.height) / 2;
             border-radius: 5px * S.k;
-            background: root.app.accent;
-            Text {
+            background: root.app.has-icon ? transparent : root.app.accent;
+            if root.app.has-icon: Image {
+                source: root.app.icon;
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+            }
+            if !root.app.has-icon: Text {
                 text: root.app.initial;
                 color: root.app.on-accent;
                 font-size: 22px * S.k;
@@ -141,6 +149,7 @@ component Stat inherits VerticalLayout {
 
 export component MainWindow inherits Window {
     title: "Launcher";
+    icon: @image-url("../assets/launcher.png");
     min-width: 780px;
     min-height: 520px;
     preferred-width: 980px;
@@ -202,12 +211,12 @@ export component MainWindow inherits Window {
                     padding-left: 20px * S.k;
                     spacing: 10px * S.k;
                     alignment: start;
-                    Rectangle {
-                        width: 14px * S.k;
-                        height: 14px * S.k;
-                        y: 4px * S.k;
-                        background: root.cur.accent;
-                        border-radius: 2px * S.k;
+                    Image {
+                        source: @image-url("../assets/launcher.png");
+                        width: 26px * S.k;
+                        height: 26px * S.k;
+                        y: 0px;
+                        image-fit: contain;
                     }
                     Text { text: "LAUNCHER"; color: Theme.text; font-size: 17px * S.k; font-weight: 800; letter-spacing: 3px * S.k; }
                 }
@@ -272,6 +281,13 @@ export component MainWindow inherits Window {
                 padding-bottom: 76px * S.k;
                 spacing: 0px * S.k;
                 Rectangle { vertical-stretch: 1; min-height: 16px * S.k; }
+                if root.cur.has-icon: Image {
+                    source: root.cur.icon;
+                    width: 72px * S.k;
+                    height: 72px * S.k;
+                    image-fit: contain;
+                }
+                if root.cur.has-icon: Rectangle { height: 12px * S.k; }
                 Text {
                     text: root.cur.action == 0 ? "PAS ENCORE INSTALLÉE" : root.cur.action == 1 ? "MISE À JOUR DISPONIBLE" : "PRÊTE À LANCER";
                     color: root.cur.action == 1 ? Theme.warn : root.cur.accent.brighter(0.3);

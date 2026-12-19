@@ -333,3 +333,30 @@ pub fn pick_folder(start: &Path) -> Option<PathBuf> {
         Some(PathBuf::from(s))
     }
 }
+
+/// Télécharge un logo PNG (2 Mo au plus) vers `dest`, sans toucher à l'ancien en cas d'échec.
+pub fn download_icon(url: &str, dest: &Path) -> Result<(), String> {
+    if let Some(d) = dest.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let tmp = dest.with_extension("png.new");
+    let t = tmp.to_string_lossy().into_owned();
+    curl(&[
+        "-fsSL",
+        "--max-time",
+        "30",
+        "--max-filesize",
+        "2000000",
+        "-o",
+        &t,
+        url,
+    ])?;
+    let ok = std::fs::read(&tmp)
+        .map(|b| b.len() > 100 && b.starts_with(&[0x89, b'P', b'N', b'G']))
+        .unwrap_or(false);
+    if !ok {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("logo invalide".into());
+    }
+    std::fs::rename(&tmp, dest).map_err(|e| e.to_string())
+}

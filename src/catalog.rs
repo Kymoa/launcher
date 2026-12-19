@@ -20,6 +20,9 @@ pub struct App {
     /// Couleur de l'appli, « #RRGGBB » (facultatif)
     #[serde(default)]
     pub accent: Option<String>,
+    /// Adresse (https GitHub) d une image PNG pour le logo de l appli (facultatif)
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -52,13 +55,22 @@ fn valid(a: &App) -> bool {
         && a.asset.to_ascii_lowercase().ends_with(".exe")
 }
 
+/// Le logo vient d Internet : seules les adresses https de GitHub sont acceptées.
+fn icon_ok(u: &str) -> bool {
+    (u.starts_with("https://raw.githubusercontent.com/") || u.starts_with("https://github.com/"))
+        && u.len() <= 300
+        && u.chars()
+            .all(|c| c.is_ascii_graphic() && c != '"' && c != '\'')
+}
+
 /// Lit un catalogue ; les entrées invalides sont ignorées. Erreur s'il n'en reste aucune.
 pub fn parse(json: &str) -> Result<Vec<App>, String> {
     let file: File =
         serde_json::from_str(json).map_err(|e| format!("catalogue illisible : {e}"))?;
     let mut apps: Vec<App> = Vec::new();
     for v in file.apps {
-        if let Ok(a) = serde_json::from_value::<App>(v) {
+        if let Ok(mut a) = serde_json::from_value::<App>(v) {
+            a.icon = a.icon.filter(|u| icon_ok(u));
             if valid(&a) && !apps.iter().any(|x| x.id == a.id) {
                 apps.push(a);
             }
@@ -235,5 +247,30 @@ mod tests_lisibilite {
         assert_eq!(readable((255, 255, 0)).1, (0, 0, 0));
         assert_eq!(readable(DEFAULT_ACCENT), (DEFAULT_ACCENT, (255, 255, 255)));
         assert_eq!(readable((0x8b, 0x5c, 0xf6)).1, (255, 255, 255));
+    }
+}
+
+#[cfg(test)]
+mod tests_icon {
+    use super::*;
+
+    #[test]
+    fn logos_acceptes_ou_ignores() {
+        let j = |icon: &str| {
+            format!(
+                r#"{{"apps":[{{"id":"a","name":"A","repo":"o/n","asset":"A.exe","icon":"{icon}"}}]}}"#
+            )
+        };
+        let ok = "https://raw.githubusercontent.com/o/n/main/i.png";
+        assert_eq!(parse(&j(ok)).unwrap()[0].icon.as_deref(), Some(ok));
+        for bad in [
+            "http://raw.githubusercontent.com/o/n/i.png",
+            "https://evil.example/i.png",
+            "file:///C:/x.png",
+            "https://github.com/o/n/a b.png",
+        ] {
+            // l'appli reste, seul le logo est ignoré
+            assert_eq!(parse(&j(bad)).unwrap()[0].icon, None, "{bad}");
+        }
     }
 }

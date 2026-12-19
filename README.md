@@ -76,3 +76,8 @@ Le bouton **PARAMÈTRES** (tout en bas de la colonne de gauche) ouvre :
 - **Mises à jour** : vérifier maintenant, et mettre à jour le launcher quand une nouvelle version existe (un point orange le signale sur le bouton).
 - **Dossier d'installation** : choisir où les applications se téléchargent (réglage enregistré dans `%LOCALAPPDATA%\Launcher\settings.json`). Les applications déjà installées ailleurs ne sont pas déplacées : le launcher les voit comme « pas installées » tant qu'elles ne sont pas dans le nouveau dossier.
 - **Affichage** : plein écran. **F11** l'active et le quitte, **Échap** le quitte aussi.
+
+## Logos
+
+- **Le launcher** : `assets/launcher.ico` (icône du .exe et du raccourci) et `assets/launcher.png` (fenêtre et en-tête). Un « L » en blocs sur un bouton orange à tranche épaisse, comme les boutons de l'interface.
+- **Une appli** : ajouter `"icon": "https://raw.githubusercontent.com/..."` (PNG, 2 Mo au plus, adresse https de GitHub seulement) dans `apps.json`. Le launcher le télécharge une fois (dossier `%LOCALAPPDATA%\Launcher\icons`), le rafraîchit chaque semaine et l'affiche dans la colonne et sur la vitrine. Sans `icon`, ou hors ligne la première fois, c'est la lettre de l'appli sur sa couleur.

@@ -6,7 +6,8 @@
       "description": "Lecteur musical : bibliothèque, playlists, paroles, égaliseur.",
       "repo": "wofime/spodeeze",
       "asset": "Spodeeze.exe",
-      "accent": "#8b5cf6"
+      "accent": "#8b5cf6",
+      "icon": "https://raw.githubusercontent.com/wofime/spodeeze/main/assets/icons/spodeeze.png"
     }
   ]
 }

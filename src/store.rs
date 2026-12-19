@@ -196,3 +196,8 @@ mod tests_settings {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+/// Logo d'une appli, mis en cache après téléchargement.
+pub fn icon_path(home: &Path, id: &str) -> PathBuf {
+    home.join("icons").join(format!("{id}.png"))
+}

@@ -9,6 +9,7 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set("ProductName", "Launcher");
         res.set("FileDescription", "Launcher - mes applications");
+        res.set_icon("assets/launcher.ico");
         if let Err(e) = res.compile() {
             println!("cargo:warning=Métadonnées de l'executable non integrees : {e}");
         }
