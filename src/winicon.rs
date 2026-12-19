@@ -36,7 +36,7 @@ mod imp {
         if pid == GetCurrentProcessId() && IsWindowVisible(hwnd) != 0 {
             let module = GetModuleHandleW(std::ptr::null());
             // Ressource n° 1 = l'icône intégrée par build.rs
-            let id = 1usize as *const u16;
+            let id = std::ptr::without_provenance::<u16>(1);
             for (which, metric) in [(1usize, SM_CXICON), (0usize, SM_CXSMICON)] {
                 let size = GetSystemMetrics(metric);
                 let icon = LoadImageW(module, id, IMAGE_ICON, size, size, 0);
