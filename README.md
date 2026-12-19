@@ -81,3 +81,11 @@ Le bouton **PARAMÈTRES** (tout en bas de la colonne de gauche) ouvre :
 
 - **Le launcher** : `assets/launcher.ico` (icône du .exe et du raccourci) et `assets/launcher.png` (fenêtre et en-tête). Un « L » en blocs sur un bouton orange à tranche épaisse, comme les boutons de l'interface.
 - **Une appli** : ajouter `"icon": "https://raw.githubusercontent.com/..."` (PNG, 2 Mo au plus, adresse https de GitHub seulement) dans `apps.json`. Le launcher le télécharge une fois (dossier `%LOCALAPPDATA%\Launcher\icons`), le rafraîchit chaque semaine et l'affiche dans la colonne et sur la vitrine. Sans `icon`, ou hors ligne la première fois, c'est la lettre de l'appli sur sa couleur.
+
+## Réglages ajoutés en 0.2.0
+
+- **Taille de l'interface** (Auto, 100, 125, 150 %), **démarrer en plein écran**, **retenir la taille et la position de la fenêtre**, **réduire les animations** (sans halo, bouton immobile, barre de progression fixe).
+- **Après « Lancer »** : le launcher reste ouvert, se réduit ou se ferme.
+- **Désinstaller** une appli (section « Applications »). Seul le `.exe` est supprimé. Si l'appli déclare un dossier de données dans `apps.json` (`"data": "%APPDATA%\\Nom"` ou `"%LOCALAPPDATA%\\Nom"`, un seul nom de dossier, rien d'autre n'est accepté), un second bouton rouge propose de le supprimer aussi (définitif). Refusé si l'appli est ouverte.
+- **Réinitialiser les réglages** : remet les réglages à zéro, sans toucher aux applis.
+- Les réglages sont dans `%LOCALAPPDATA%\Launcher\settings.json`. Un ancien fichier reste lisible (les champs absents prennent leur valeur par défaut).

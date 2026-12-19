@@ -15,8 +15,24 @@ pub fn home() -> PathBuf {
     base.join("Launcher")
 }
 
-pub fn exe_path(home: &Path, app: &App) -> PathBuf {
-    home.join("apps").join(&app.id).join(&app.asset)
+/// `base` = dossier d installation des applications (voir `apps_dir`).
+pub fn exe_path(base: &Path, app: &App) -> PathBuf {
+    base.join(&app.id).join(&app.asset)
+}
+
+/// Les versions 0.1.5 à 0.1.10 installaient par erreur dans `apps\apps\<id>` : on remet en place.
+pub fn migrate_nested(base: &Path, apps: &[App]) {
+    let nested = base.join("apps");
+    if !nested.is_dir() {
+        return;
+    }
+    for a in apps {
+        let (from, to) = (nested.join(&a.id), base.join(&a.id));
+        if from.is_dir() && !to.exists() {
+            let _ = std::fs::rename(&from, &to);
+        }
+    }
+    let _ = std::fs::remove_dir(&nested); // seulement s il est vide
 }
 
 pub fn cache_path(home: &Path) -> PathBuf {
@@ -134,11 +150,43 @@ mod tests_accent {
 }
 
 /// Réglages choisis par l'utilisateur (`settings.json`).
-#[derive(Default, Clone, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+#[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+#[serde(default)]
 pub struct Settings {
     /// Dossier où les applications sont installées ; vide = dossier par défaut.
-    #[serde(default)]
     pub apps_dir: Option<String>,
+    /// Taille de l interface : "auto", "100", "125" ou "150" (%).
+    pub ui_scale: String,
+    pub start_fullscreen: bool,
+    /// Retenir la taille et la position de la fenêtre.
+    pub remember_window: bool,
+    pub window: Option<WindowState>,
+    /// Après « Lancer » : "keep", "minimize" ou "close".
+    pub after_launch: String,
+    pub reduce_motion: bool,
+}
+
+/// Taille et position de la fenêtre (pixels physiques).
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+pub struct WindowState {
+    pub w: u32,
+    pub h: u32,
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            apps_dir: None,
+            ui_scale: "auto".into(),
+            start_fullscreen: false,
+            remember_window: true,
+            window: None,
+            after_launch: "keep".into(),
+            reduce_motion: false,
+        }
+    }
 }
 
 fn settings_path(home: &Path) -> PathBuf {
@@ -180,6 +228,7 @@ mod tests_settings {
         assert_eq!(apps_dir(&d, &Settings::default()), d.join("apps"));
         let s = Settings {
             apps_dir: Some(d.join("choisi").to_string_lossy().into_owned()),
+            ..Settings::default()
         };
         save_settings(&d, &s).unwrap();
         assert_eq!(load_settings(&d), s);
@@ -188,6 +237,7 @@ mod tests_settings {
         for bad in ["", "  ", "relatif\\x"] {
             let s = Settings {
                 apps_dir: Some(bad.into()),
+                ..Settings::default()
             };
             assert_eq!(apps_dir(&d, &s), d.join("apps"));
         }
@@ -200,4 +250,46 @@ mod tests_settings {
 /// Logo d'une appli, mis en cache après téléchargement.
 pub fn icon_path(home: &Path, id: &str) -> PathBuf {
     home.join("icons").join(format!("{id}.png"))
+}
+
+#[cfg(test)]
+mod tests_settings_compat {
+    use super::*;
+
+    #[test]
+    fn ancien_fichier_de_reglages_garde_le_dossier() {
+        let d = std::env::temp_dir().join(format!("launcher-compat-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        // fichier écrit par la v0.1.x : un seul champ
+        std::fs::write(settings_path(&d), r#"{"apps_dir":"D:\\Jeux"}"#).unwrap();
+        let s = load_settings(&d);
+        assert_eq!(s.apps_dir.as_deref(), Some("D:\\Jeux"));
+        assert_eq!(s.ui_scale, "auto");
+        assert!(s.remember_window);
+        assert_eq!(s.after_launch, "keep");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod tests_migration {
+    use super::*;
+
+    #[test]
+    fn reprise_des_installations_imbriquees() {
+        let d = std::env::temp_dir().join(format!("launcher-mig-{}", std::process::id()));
+        let apps = crate::catalog::embedded();
+        let a = &apps[0];
+        let base = d.join("apps");
+        let faux = base.join("apps").join(&a.id);
+        std::fs::create_dir_all(&faux).unwrap();
+        std::fs::write(faux.join(&a.asset), "x").unwrap();
+        assert!(!exe_path(&base, a).exists());
+        migrate_nested(&base, &apps);
+        assert!(exe_path(&base, a).exists());
+        assert!(!base.join("apps").exists());
+        migrate_nested(&base, &apps); // deuxième passage : rien ne change
+        assert!(exe_path(&base, a).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

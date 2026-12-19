@@ -23,6 +23,10 @@ pub struct App {
     /// Adresse (https GitHub) d une image PNG pour le logo de l appli (facultatif)
     #[serde(default)]
     pub icon: Option<String>,
+    /// Dossier de données de l appli, à proposer de supprimer à la désinstallation :
+    /// "%APPDATA%\\Nom" ou "%LOCALAPPDATA%\\Nom" (facultatif)
+    #[serde(default)]
+    pub data: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +75,9 @@ pub fn parse(json: &str) -> Result<Vec<App>, String> {
     for v in file.apps {
         if let Ok(mut a) = serde_json::from_value::<App>(v) {
             a.icon = a.icon.filter(|u| icon_ok(u));
+            a.data = a.data.filter(|s| {
+                crate::uninstall::data_dir(s, Path::new("C:\\"), Path::new("C:\\")).is_some()
+            });
             if valid(&a) && !apps.iter().any(|x| x.id == a.id) {
                 apps.push(a);
             }

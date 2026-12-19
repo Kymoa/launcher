@@ -48,6 +48,18 @@ mod imp {
         1
     }
 
+    pub fn virtual_screen() -> (i32, i32, i32, i32) {
+        // SAFETY: simple lecture de métriques système.
+        unsafe {
+            (
+                GetSystemMetrics(76),
+                GetSystemMetrics(77),
+                GetSystemMetrics(78).max(1),
+                GetSystemMetrics(79).max(1),
+            )
+        }
+    }
+
     pub fn apply() {
         // SAFETY: appels Win32 sans pointeur partagé ; la fonction de rappel ne garde rien.
         unsafe {
@@ -60,4 +72,16 @@ mod imp {
 pub fn apply() {
     #[cfg(windows)]
     imp::apply();
+}
+
+/// Zone couverte par tous les écrans : (x, y, largeur, hauteur) en pixels.
+pub fn virtual_screen() -> (i32, i32, i32, i32) {
+    #[cfg(windows)]
+    {
+        imp::virtual_screen()
+    }
+    #[cfg(not(windows))]
+    {
+        (0, 0, 100_000, 100_000)
+    }
 }

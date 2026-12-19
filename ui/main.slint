@@ -4,6 +4,8 @@
 global S {
     // Facteur d'échelle de l'interface : 1 en fenêtre normale, jusqu'à 1.8 en plein écran.
     in-out property <float> k: 1;
+    // Réglage « réduire les animations »
+    in-out property <bool> reduce: false;
 }
 
 global Theme {
@@ -34,6 +36,8 @@ export struct AppRow {
     can-shortcut: bool,
     icon: image,
     has-icon: bool,
+    // Dossier de données de l appli (vide s il n y en a pas ou s il n existe pas)
+    data: string,
 }
 
 // Bouton « bloc » : face + tranche épaisse en dessous, qui s'enfonce au clic.
@@ -60,10 +64,10 @@ component ChunkButton inherits Rectangle {
         height: root.height - 5px * S.k;
         border-radius: Theme.radius;
         background: !root.enabled ? #2a2a2a : root.filled ? (ta.has-hover ? root.tint.brighter(0.15) : root.tint) : (ta.has-hover ? #ffffff1f : #ffffff0d);
-        drop-shadow-blur: root.filled && root.enabled ? 30px * S.k : 0px;
+        drop-shadow-blur: root.filled && root.enabled && !S.reduce ? 30px * S.k : 0px;
         drop-shadow-color: root.tint.with-alpha(0.5);
-        animate y { duration: 80ms; }
-        animate background { duration: 120ms; }
+        animate y { duration: S.reduce ? 0ms : 80ms; }
+        animate background { duration: S.reduce ? 0ms : 120ms; }
         txt := Text {
             text: root.label;
             color: !root.enabled ? Theme.text-faint : root.filled ? root.on-tint : Theme.text;
@@ -85,7 +89,7 @@ component RailItem inherits Rectangle {
     callback chosen;
     height: 68px * S.k;
     background: root.selected ? #ffffff10 : ta.has-hover ? #ffffff08 : transparent;
-    animate background { duration: 120ms; }
+    animate background { duration: S.reduce ? 0ms : 120ms; }
     Rectangle {
         x: 0;
         width: 3px * S.k;
@@ -140,6 +144,68 @@ component RailItem inherits Rectangle {
     }
 }
 
+// Interrupteur : une pastille qui glisse, avec son libellé.
+component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+    height: 38px * S.k;
+    HorizontalLayout {
+        spacing: 14px * S.k;
+        alignment: start;
+        Rectangle {
+            width: 46px * S.k;
+            height: 24px * S.k;
+            y: (root.height - self.height) / 2;
+            border-radius: 12px * S.k;
+            background: root.checked ? Theme.brand : #ffffff24;
+            animate background { duration: S.reduce ? 0ms : 120ms; }
+            Rectangle {
+                width: 18px * S.k;
+                height: 18px * S.k;
+                y: 3px * S.k;
+                x: (root.checked ? 25px : 3px) * S.k;
+                border-radius: 9px * S.k;
+                background: #ffffff;
+                animate x { duration: S.reduce ? 0ms : 120ms; }
+            }
+        }
+        Text { text: root.label; color: Theme.text; font-size: 15px * S.k; vertical-alignment: center; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
+    }
+}
+
+// Choix entre quelques valeurs, en pastilles côte à côte.
+component Choice inherits Rectangle {
+    in property <[string]> labels;
+    in property <[string]> keys;
+    in property <string> value;
+    callback picked(string);
+    height: 40px * S.k;
+    HorizontalLayout {
+        spacing: 8px * S.k;
+        alignment: start;
+        for label[i] in root.labels: Rectangle {
+            property <bool> on: root.keys[i] == root.value;
+            height: 40px * S.k;
+            width: t.preferred-width + 32px * S.k;
+            border-radius: Theme.radius;
+            background: on ? Theme.brand : (ta.has-hover ? #ffffff24 : #ffffff12);
+            animate background { duration: S.reduce ? 0ms : 120ms; }
+            t := Text {
+                text: label;
+                color: parent.on ? #000000 : Theme.text;
+                font-size: 14px * S.k;
+                font-weight: 700;
+            }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(root.keys[i]); } }
+        }
+    }
+}
+
 component Stat inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
@@ -151,8 +217,8 @@ component Stat inherits VerticalLayout {
 export component MainWindow inherits Window {
     title: "Launcher";
     icon: @image-url("../assets/launcher.png");
-    min-width: 780px;
-    min-height: 520px;
+    min-width: 780px * (root.kfix > 0 ? root.kfix : 1);
+    min-height: 520px * (root.kfix > 0 ? root.kfix : 1);
     preferred-width: 980px;
     preferred-height: 620px;
     background: Theme.bg;
@@ -173,9 +239,27 @@ export component MainWindow inherits Window {
     // Dossier où les applications s'installent
     in property <string> apps-dir;
     in-out property <bool> settings-open: false;
+    // Réglages (enregistrés côté Rust)
+    in-out property <string> ui-scale: "auto";
+    in-out property <bool> start-fullscreen: false;
+    in-out property <bool> remember-window: true;
+    in-out property <string> after-launch: "keep";
+    in-out property <bool> reduce-motion: false;
+    callback option(string, string);
+    callback uninstall(string, bool);
+    callback reset-settings();
+    // Fenêtre de confirmation : "" (fermée), "uninstall" ou "reset"
+    in-out property <string> confirm-kind: "";
+    in-out property <string> confirm-id;
+    in-out property <string> confirm-name;
+    in-out property <string> confirm-data;
 
-    property <float> kk: Math.min(1.25, Math.max(1.0, Math.min(root.width / 860px, root.height / 540px)));
-    init => { S.k = root.kk; }
+    property <float> kfix: root.ui-scale == "100" ? 1.0 : root.ui-scale == "125" ? 1.25 : root.ui-scale == "150" ? 1.5 : 0.0;
+    property <float> kauto: Math.min(1.25, Math.max(1.0, Math.min(root.width / 860px, root.height / 540px)));
+    property <float> kk: root.kfix > 0 ? root.kfix : root.kauto;
+    init => { S.k = root.kk; S.reduce = root.reduce-motion; }
+    changed ui-scale => { S.k = root.kk; }
+    changed reduce-motion => { S.reduce = root.reduce-motion; }
     changed width => { S.k = root.kk; }
     changed height => { S.k = root.kk; }
 
@@ -190,6 +274,7 @@ export component MainWindow inherits Window {
       key-pressed(e) => {
         if (e.text == Key.F11) { root.full-screen = !root.full-screen; return accept; }
         if (e.text == Key.Escape) {
+            if (root.confirm-kind != "") { root.confirm-kind = ""; return accept; }
             if (root.settings-open) { root.settings-open = false; return accept; }
             if (root.full-screen) { root.full-screen = false; return accept; }
         }
@@ -439,6 +524,13 @@ export component MainWindow inherits Window {
                         Rectangle { height: 12px * S.k; }
 
                         Text { text: "AFFICHAGE"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        Text { text: "Taille de l'interface"; color: Theme.text-muted; font-size: 14px * S.k; }
+                        Choice {
+                            labels: ["Auto", "100 %", "125 %", "150 %"];
+                            keys: ["auto", "100", "125", "150"];
+                            value: root.ui-scale;
+                            picked(k) => { root.ui-scale = k; root.option("ui_scale", k); }
+                        }
                         HorizontalLayout {
                             alignment: start;
                             ChunkButton {
@@ -447,6 +539,66 @@ export component MainWindow inherits Window {
                                 height: 46px * S.k;
                                 preferred-width: 360px * S.k;
                                 clicked => { root.full-screen = !root.full-screen; }
+                            }
+                        }
+                        Toggle {
+                            label: "Démarrer en plein écran";
+                            checked: root.start-fullscreen;
+                            toggled(c) => { root.start-fullscreen = c; root.option("start_fullscreen", c ? "1" : "0"); }
+                        }
+                        Toggle {
+                            label: "Retenir la taille et la position de la fenêtre";
+                            checked: root.remember-window;
+                            toggled(c) => { root.remember-window = c; root.option("remember_window", c ? "1" : "0"); }
+                        }
+                        Toggle {
+                            label: "Réduire les animations";
+                            checked: root.reduce-motion;
+                            toggled(c) => { root.reduce-motion = c; root.option("reduce_motion", c ? "1" : "0"); }
+                        }
+                        Rectangle { height: 12px * S.k; }
+
+                        Text { text: "LANCEMENT"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        Text { text: "Après avoir lancé une application, le launcher…"; color: Theme.text-muted; font-size: 14px * S.k; wrap: word-wrap; }
+                        Choice {
+                            labels: ["reste ouvert", "se réduit", "se ferme"];
+                            keys: ["keep", "minimize", "close"];
+                            value: root.after-launch;
+                            picked(k) => { root.after-launch = k; root.option("after_launch", k); }
+                        }
+                        Rectangle { height: 12px * S.k; }
+
+                        Text { text: "APPLICATIONS"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        for app in root.rows: HorizontalLayout {
+                            spacing: 16px * S.k;
+                            height: 46px * S.k;
+                            Text { text: app.name; color: Theme.text; font-size: 15px * S.k; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            if app.action == 0: Text { text: "Pas installée"; color: Theme.text-faint; font-size: 14px * S.k; vertical-alignment: center; }
+                            if app.action != 0: ChunkButton {
+                                label: "DÉSINSTALLER";
+                                filled: false;
+                                max-width: 260px * S.k;
+                                height: 40px * S.k;
+                                enabled: !root.busy;
+                                clicked => {
+                                    root.confirm-id = app.id;
+                                    root.confirm-name = app.name;
+                                    root.confirm-data = app.data;
+                                    root.confirm-kind = "uninstall";
+                                }
+                            }
+                        }
+                        Rectangle { height: 12px * S.k; }
+
+                        Text { text: "AVANCÉ"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        HorizontalLayout {
+                            alignment: start;
+                            ChunkButton {
+                                label: "RÉINITIALISER LES RÉGLAGES";
+                                filled: false;
+                                height: 46px * S.k;
+                                enabled: !root.busy;
+                                clicked => { root.confirm-kind = "reset"; }
                             }
                         }
                         Rectangle { height: 12px * S.k; }
@@ -462,9 +614,87 @@ export component MainWindow inherits Window {
                 clip: true;
                 property <duration> t: animation-tick();
                 Rectangle {
-                    width: parent.width * 0.3;
-                    x: -self.width + (parent.width + self.width) * Math.mod(parent.t / 1.3s, 1.0);
+                    width: parent.width * (S.reduce ? 1.0 : 0.3);
+                    x: S.reduce ? 0px : -self.width + (parent.width + self.width) * Math.mod(parent.t / 1.3s, 1.0);
                     background: root.cur.accent.brighter(0.2);
+                }
+            }
+        }
+    }
+    // ── Confirmation (désinstaller, réinitialiser) ───────────────────────────
+    if root.confirm-kind != "": Rectangle {
+        background: #000000c0;
+        TouchArea { clicked => { root.confirm-kind = ""; } }
+        Rectangle {
+            width: min(560px * S.k, parent.width - 40px);
+            height: card.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: #1b1b1b;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: #ffffff30;
+            TouchArea { }
+            card := VerticalLayout {
+                padding: 28px * S.k;
+                spacing: 12px * S.k;
+                alignment: start;
+                Text {
+                    text: root.confirm-kind == "uninstall" ? "Désinstaller " + root.confirm-name + " ?" : "Remettre les réglages à zéro ?";
+                    color: Theme.text;
+                    font-size: 22px * S.k;
+                    font-weight: 800;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.confirm-kind == "uninstall"
+                        ? (root.confirm-data != "" ? "Le programme est supprimé. Tes données (" + root.confirm-data + ") sont conservées, sauf si tu choisis de les supprimer aussi."
+                                                    : "Le programme est supprimé.")
+                        : "Aucune appli n'est supprimée. Le dossier d'installation revient au dossier par défaut.";
+                    color: Theme.text-muted;
+                    font-size: 14px * S.k;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 6px * S.k; }
+                HorizontalLayout {
+                    alignment: start;
+                    ChunkButton {
+                        label: root.confirm-kind == "uninstall" ? "DÉSINSTALLER" : "RÉINITIALISER";
+                        tint: Theme.warn;
+                        on-tint: #000000;
+                        height: 46px * S.k;
+                        clicked => {
+                            if (root.confirm-kind == "uninstall") { root.uninstall(root.confirm-id, false); }
+                            else { root.reset-settings(); }
+                            root.confirm-kind = "";
+                        }
+                    }
+                }
+                if root.confirm-kind == "uninstall" && root.confirm-data != "": HorizontalLayout {
+                    alignment: start;
+                    ChunkButton {
+                        label: "DÉSINSTALLER ET SUPPRIMER MES DONNÉES";
+                        tint: #ef4444;
+                        height: 46px * S.k;
+                        clicked => {
+                            root.uninstall(root.confirm-id, true);
+                            root.confirm-kind = "";
+                        }
+                    }
+                }
+                if root.confirm-kind == "uninstall" && root.confirm-data != "": Text {
+                    text: "Supprimer les données est définitif.";
+                    color: #f87171;
+                    font-size: 13px * S.k;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    ChunkButton {
+                        label: "ANNULER";
+                        filled: false;
+                        height: 46px * S.k;
+                        clicked => { root.confirm-kind = ""; }
+                    }
                 }
             }
         }

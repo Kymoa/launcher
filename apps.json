@@ -7,7 +7,8 @@
       "repo": "wofime/spodeeze",
       "asset": "Spodeeze.exe",
       "accent": "#8b5cf6",
-      "icon": "https://raw.githubusercontent.com/wofime/spodeeze/main/assets/icons/spodeeze.png"
+      "icon": "https://raw.githubusercontent.com/wofime/spodeeze/main/assets/icons/spodeeze.png",
+      "data": "%APPDATA%\\Spodeeze"
     }
   ]
 }

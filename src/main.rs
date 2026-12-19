@@ -4,6 +4,7 @@ mod catalog;
 mod net;
 mod shortcut;
 mod store;
+mod uninstall;
 mod version;
 mod winicon;
 
@@ -136,6 +137,17 @@ fn build_rows(sh: &Shared, icons: bool) -> Vec<AppRow> {
                 action: action as i32,
                 state: state.into(),
                 can_shortcut: exists,
+                data: if exists {
+                    a.data
+                        .as_deref()
+                        .and_then(uninstall::data_dir_real)
+                        .filter(|d| d.exists())
+                        .map(|d| d.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                        .into()
+                } else {
+                    SharedString::default()
+                },
             }
         })
         .collect()
@@ -321,7 +333,7 @@ fn on_primary(ui: &Weak<MainWindow>, st: &State, id: String) {
     let Some((app, exe, action, latest)) = find(st, &id) else {
         return;
     };
-    let st2 = st.clone();
+    let (st2, ui3) = (st.clone(), ui.clone());
     run_job(ui, st, move || match action {
         Action::Launch => {
             let mut cmd = std::process::Command::new(&exe);
@@ -329,7 +341,10 @@ fn on_primary(ui: &Weak<MainWindow>, st: &State, id: String) {
                 cmd.current_dir(d);
             }
             match cmd.spawn() {
-                Ok(_) => format!("{} est lancé.", app.name),
+                Ok(_) => {
+                    after_launch(&ui3, &st2);
+                    format!("{} est lancé.", app.name)
+                }
                 Err(e) => format!("Impossible de lancer {} : {e}", app.name),
             }
         }
@@ -430,6 +445,163 @@ fn on_reset_folder(ui: &Weak<MainWindow>, st: &State) {
     });
 }
 
+/// Ce que le launcher fait une fois une appli lancée (réglage « Après Lancer »).
+fn after_launch(ui: &Weak<MainWindow>, st: &State) {
+    let mode = lock(st).settings.after_launch.clone();
+    let (ui, st) = (ui.clone(), st.clone());
+    let _ = slint::invoke_from_event_loop(move || match mode.as_str() {
+        "minimize" => {
+            if let Some(w) = ui.upgrade() {
+                w.window().set_minimized(true);
+            }
+        }
+        "close" => {
+            save_window(&ui, &st);
+            let _ = slint::quit_event_loop();
+        }
+        _ => {}
+    });
+}
+
+/// Retient la taille et la position de la fenêtre (si le réglage est actif et qu elle est en mode normal).
+fn save_window(ui: &Weak<MainWindow>, st: &State) {
+    let Some(w) = ui.upgrade() else { return };
+    let win = w.window();
+    let (home, settings) = {
+        let mut g = lock(st);
+        if !g.settings.remember_window
+            || win.is_fullscreen()
+            || win.is_maximized()
+            || win.is_minimized()
+        {
+            return;
+        }
+        let (size, pos) = (win.size(), win.position());
+        if size.width < 300 || size.height < 300 || pos.x < -10000 || pos.y < -10000 {
+            return;
+        }
+        g.settings.window = Some(store::WindowState {
+            w: size.width,
+            h: size.height,
+            x: pos.x,
+            y: pos.y,
+        });
+        (g.home.clone(), g.settings.clone())
+    };
+    let _ = store::save_settings(&home, &settings);
+}
+
+/// Remet la fenêtre où elle était (si cet endroit existe encore à l écran).
+fn restore_window(ui: &MainWindow, s: &store::Settings) {
+    if s.start_fullscreen {
+        ui.window().set_fullscreen(true);
+        return;
+    }
+    let Some(ws) = s.window.filter(|_| s.remember_window) else {
+        return;
+    };
+    let (vx, vy, vw, vh) = winicon::virtual_screen();
+    let visible =
+        ws.x + 100 > vx && ws.x < vx + vw - 100 && ws.y >= vy - 10 && ws.y < vy + vh - 100;
+    ui.window().set_size(slint::PhysicalSize::new(ws.w, ws.h));
+    if visible {
+        ui.window()
+            .set_position(slint::PhysicalPosition::new(ws.x, ws.y));
+    }
+}
+
+/// Affiche les réglages dans l interface.
+fn show_settings(ui: &MainWindow, s: &store::Settings) {
+    ui.set_ui_scale(s.ui_scale.as_str().into());
+    ui.set_start_fullscreen(s.start_fullscreen);
+    ui.set_remember_window(s.remember_window);
+    ui.set_after_launch(s.after_launch.as_str().into());
+    ui.set_reduce_motion(s.reduce_motion);
+}
+
+fn on_option(ui: &Weak<MainWindow>, st: &State, key: &str, value: &str) {
+    let (home, settings) = {
+        let mut g = lock(st);
+        let on = value == "1";
+        match key {
+            "ui_scale" if ["auto", "100", "125", "150"].contains(&value) => {
+                g.settings.ui_scale = value.into();
+            }
+            "after_launch" if ["keep", "minimize", "close"].contains(&value) => {
+                g.settings.after_launch = value.into();
+            }
+            "start_fullscreen" => g.settings.start_fullscreen = on,
+            "remember_window" => {
+                g.settings.remember_window = on;
+                if !on {
+                    g.settings.window = None;
+                }
+            }
+            "reduce_motion" => g.settings.reduce_motion = on,
+            _ => return,
+        }
+        (g.home.clone(), g.settings.clone())
+    };
+    if let Err(e) = store::save_settings(&home, &settings) {
+        say(ui, e);
+    }
+}
+
+fn on_reset_settings(ui: &Weak<MainWindow>, st: &State) {
+    let (home, settings) = {
+        let mut g = lock(st);
+        g.settings = store::Settings::default();
+        (g.home.clone(), g.settings.clone())
+    };
+    let msg = match store::save_settings(&home, &settings) {
+        Ok(()) => "Réglages remis à zéro.".to_string(),
+        Err(e) => e,
+    };
+    sync_installed_versions(st);
+    show_apps_dir(ui, st);
+    push_rows(ui, st);
+    let ui2 = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = ui2.upgrade() {
+            show_settings(&w, &settings);
+            w.window().set_fullscreen(false);
+        }
+    });
+    say(ui, msg);
+}
+
+fn on_uninstall(ui: &Weak<MainWindow>, st: &State, id: String, with_data: bool) {
+    let Some((app, exe, _, _)) = find(st, &id) else {
+        return;
+    };
+    let st2 = st.clone();
+    run_job(ui, st, move || {
+        if let Err(e) = uninstall::remove_app(&exe, &app.name) {
+            return e;
+        }
+        let (home, map) = {
+            let mut g = lock(&st2);
+            g.installed.remove(&app.id);
+            (g.home.clone(), g.installed.clone())
+        };
+        let saved = store::save(&home, &map);
+        let data = app.data.as_deref().and_then(uninstall::data_dir_real);
+        let mut msg = format!("{} désinstallée.", app.name);
+        match (with_data, data) {
+            (true, Some(d)) => match uninstall::remove_data(&d) {
+                Ok(()) => msg.push_str(" Tes données ont été supprimées."),
+                Err(e) => msg = format!("{msg} {e}"),
+            },
+            (false, Some(d)) if d.exists() => msg.push_str(" Tes données sont conservées."),
+            _ => {}
+        }
+        if let Err(e) = saved {
+            msg = format!("{msg} ({e})");
+        }
+        msg
+    });
+}
+
 fn clean_filename(s: &str) -> String {
     s.chars()
         .map(|c| {
@@ -489,9 +661,11 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let home = store::home();
     let apps = catalog::offline(&store::cache_path(&home));
+    let settings = store::load_settings(&home);
+    store::migrate_nested(&store::apps_dir(&home, &settings), &apps);
     let st: State = Arc::new(Mutex::new(Shared {
         installed: store::load(&home),
-        settings: store::load_settings(&home),
+        settings,
         home,
         apps,
         latest: HashMap::new(),
@@ -528,6 +702,30 @@ fn main() -> Result<(), slint::PlatformError> {
         move || on_reset_folder(&w, &s)
     });
     show_apps_dir(&weak, &st);
+    {
+        let settings = lock(&st).settings.clone();
+        show_settings(&ui, &settings);
+        restore_window(&ui, &settings);
+    }
+    ui.on_option({
+        let (w, s) = (weak.clone(), st.clone());
+        move |k, v| on_option(&w, &s, &k, &v)
+    });
+    ui.on_uninstall({
+        let (w, s) = (weak.clone(), st.clone());
+        move |id, with_data| on_uninstall(&w, &s, id.to_string(), with_data)
+    });
+    ui.on_reset_settings({
+        let (w, s) = (weak.clone(), st.clone());
+        move || on_reset_settings(&w, &s)
+    });
+    ui.window().on_close_requested({
+        let (w, s) = (weak.clone(), st.clone());
+        move || {
+            save_window(&w, &s);
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
     ui.on_update_self({
         let (w, s) = (weak.clone(), st.clone());
         move || {
