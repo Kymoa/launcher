@@ -189,3 +189,51 @@ mod tests_accent {
         assert_eq!(pick_accent(true, None, None), o);
     }
 }
+
+fn luminance((r, g, b): (u8, u8, u8)) -> f32 {
+    let f = |c: u8| {
+        let c = c as f32 / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+
+/// Rend une couleur d'appli utilisable : trop sombre, on l'éclaircit (sinon elle disparaît sur le
+/// fond noir) ; renvoie aussi la couleur du texte posé dessus (blanc, ou noir si l'accent est clair).
+pub fn readable(rgb: (u8, u8, u8)) -> ((u8, u8, u8), (u8, u8, u8)) {
+    let mut c = rgb;
+    while luminance(c) < 0.06 {
+        let up = |v: u8| v + ((255 - v) as f32 * 0.2).ceil() as u8;
+        c = (up(c.0), up(c.1), up(c.2));
+    }
+    let contrast_white = 1.05 / (luminance(c) + 0.05);
+    let contrast_black = (luminance(c) + 0.05) / 0.05;
+    (
+        c,
+        if contrast_white >= 3.0 || contrast_white >= contrast_black {
+            (255, 255, 255)
+        } else {
+            (0, 0, 0)
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests_lisibilite {
+    use super::*;
+
+    #[test]
+    fn couleurs_extremes() {
+        let (c, t) = readable((0, 0, 0));
+        assert!(luminance(c) >= 0.06, "{c:?}");
+        assert_eq!(t, (255, 255, 255));
+        assert_eq!(readable((255, 255, 255)).1, (0, 0, 0));
+        assert_eq!(readable((255, 255, 0)).1, (0, 0, 0));
+        assert_eq!(readable(DEFAULT_ACCENT), (DEFAULT_ACCENT, (255, 255, 255)));
+        assert_eq!(readable((0x8b, 0x5c, 0xf6)).1, (255, 255, 255));
+    }
+}

@@ -78,7 +78,11 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
                 (Action::Launch, None) => "Installée",
             };
             let from_app = store::read_accent(&sh.home, &a.id);
-            let (r, g, b) = catalog::pick_accent(exists, from_app.as_deref(), a.accent.as_deref());
+            let ((r, g, b), (tr, tg, tb)) = catalog::readable(catalog::pick_accent(
+                exists,
+                from_app.as_deref(),
+                a.accent.as_deref(),
+            ));
             AppRow {
                 id: a.id.as_str().into(),
                 name: a.name.as_str().into(),
@@ -91,6 +95,7 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
                     .unwrap_or_default()
                     .into(),
                 accent: slint::Color::from_rgb_u8(r, g, b),
+                on_accent: slint::Color::from_rgb_u8(tr, tg, tb),
                 installed: installed.into(),
                 latest: latest
                     .map(|l| trim_v(l).to_string())
@@ -189,6 +194,7 @@ fn refresh(ui: Weak<MainWindow>, st: State) {
                 });
             }
         }
+        sync_installed_versions(&st);
         push_rows(&ui, &st);
         say(
             &ui,
@@ -199,6 +205,35 @@ fn refresh(ui: Weak<MainWindow>, st: State) {
             },
         );
     });
+}
+
+/// Une appli peut s'être mise à jour seule : la version écrite dans son .exe fait foi.
+fn sync_installed_versions(st: &State) {
+    let (home, todo): (PathBuf, Vec<(String, PathBuf)>) = {
+        let g = lock(st);
+        (
+            g.home.clone(),
+            g.apps
+                .iter()
+                .map(|a| (a.id.clone(), store::exe_path(&g.home, a)))
+                .filter(|(_, p)| p.exists())
+                .collect(),
+        )
+    };
+    let mut changed = false;
+    for (id, exe) in todo {
+        if let Some(v) = net::exe_version(&exe) {
+            let mut g = lock(st);
+            if g.installed.get(&id) != Some(&v) {
+                g.installed.insert(id, v);
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let map = lock(st).installed.clone();
+        let _ = store::save(&home, &map);
+    }
 }
 
 fn find(st: &State, id: &str) -> Option<(App, PathBuf, Action, Option<String>)> {

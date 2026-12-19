@@ -49,3 +49,22 @@ cargo test -- --ignored   # essais réels avec le réseau (télécharge Spodeeze
 ```
 
 `LAUNCHER_HOME` remplace le dossier `%LOCALAPPDATA%\Launcher` (pratique pour les essais).
+
+## Couleur des applications
+
+- Tant qu'une appli n'est pas installée, sa carte est **orange** (couleur de base du launcher).
+- Une fois installée, la carte prend la couleur de l'appli : celle qu'elle a écrite elle-même, sinon le champ `accent` du catalogue, sinon l'orange.
+- Pour que le launcher suive la couleur choisie dans une appli, **l'appli écrit** `#RRGGBB` (sans rien d'autre) dans `%LOCALAPPDATA%\Launcher\accents\<id>.txt`, au démarrage et à chaque changement de couleur (seulement si le dossier `%LOCALAPPDATA%\Launcher` existe ; écrire dans un fichier temporaire puis renommer). Le launcher relit ce fichier toutes les 2 secondes.
+- Les couleurs trop sombres sont éclaircies et le texte des boutons devient noir sur les couleurs claires.
+
+## Fenêtre
+
+Le contenu grandit avec la fenêtre (jusqu'à ×1,8 en plein écran) et se centre verticalement.
+
+## Versions installées
+
+Le launcher lit la version inscrite dans le `.exe` de chaque appli (champ « Version du fichier »). Si une appli s'est mise à jour seule, le launcher le sait. Les applis doivent donc avoir leur version dans l'exe (`winresource` le fait depuis `Cargo.toml`).
+
+## Premier lancement sous Windows
+
+`Launcher.exe` n'est pas signé : après un téléchargement par navigateur, Windows peut afficher « Windows a protégé votre ordinateur ». Il faut cliquer sur « Informations complémentaires » puis « Exécuter quand même ». Les applis téléchargées ensuite par le launcher n'ont pas cette alerte.

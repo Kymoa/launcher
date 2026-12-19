@@ -236,6 +236,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Dépôt sans version publiée (ou inexistant) : message clair, pas de plantage.
+    #[test]
+    #[ignore]
+    fn depot_sans_version() {
+        let e = latest_tag("wofime/depot-qui-n-existe-pas").unwrap_err();
+        assert!(
+            e.contains("Aucune version") || e.contains("Connexion"),
+            "{e}"
+        );
+    }
+
     /// Mauvaise version : erreur réseau claire, fichier existant intact.
     #[test]
     #[ignore]
@@ -256,5 +267,47 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"ancien");
         assert!(!nom(&exe, ".new").exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// « 0.16.0.0 » ou « 0.16.0 » (champ FileVersion d'un .exe) → « 0.16.0 ».
+pub fn normalize_file_version(s: &str) -> Option<String> {
+    let s = s.trim();
+    let s = s
+        .strip_suffix(".0")
+        .filter(|r| r.matches('.').count() == 2)
+        .unwrap_or(s);
+    crate::version::parse(s).map(|_| s.to_string())
+}
+
+/// Version inscrite dans le .exe lui-même (fiable même si l'appli s'est mise à jour toute seule).
+pub fn exe_version(exe: &Path) -> Option<String> {
+    let out = creer_commande("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-Item -LiteralPath $env:LNCH_EXE).VersionInfo.FileVersion",
+        ])
+        .env("LNCH_EXE", exe)
+        .output()
+        .ok()?;
+    normalize_file_version(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(test)]
+mod tests_version_exe {
+    use super::*;
+
+    #[test]
+    fn version_de_fichier() {
+        assert_eq!(
+            normalize_file_version("0.16.0.0\r\n").as_deref(),
+            Some("0.16.0")
+        );
+        assert_eq!(normalize_file_version("0.16.0").as_deref(), Some("0.16.0"));
+        assert_eq!(normalize_file_version("1.2.3.4"), None);
+        assert_eq!(normalize_file_version(""), None);
+        assert_eq!(normalize_file_version("n/a"), None);
     }
 }

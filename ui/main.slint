@@ -24,6 +24,7 @@ export struct AppRow {
     description: string,
     initial: string,
     accent: color,
+    on-accent: color,
     installed: string,
     latest: string,
     // 0 = Installer, 1 = Mettre à jour, 2 = Lancer
@@ -36,6 +37,7 @@ export struct AppRow {
 component ChunkButton inherits Rectangle {
     in property <string> label;
     in property <color> tint;
+    in property <color> on-tint: #ffffff;
     in property <bool> enabled: true;
     in property <bool> filled: true;
     callback clicked;
@@ -60,7 +62,7 @@ component ChunkButton inherits Rectangle {
         animate background { duration: 120ms; }
         Text {
             text: root.label;
-            color: root.enabled ? Theme.text : Theme.text-faint;
+            color: !root.enabled ? Theme.text-faint : root.filled ? root.on-tint : Theme.text;
             font-size: (root.filled ? 19px : 15px) * S.k;
             font-weight: 800;
             letter-spacing: 1px * S.k;
@@ -99,7 +101,7 @@ component RailItem inherits Rectangle {
             background: root.app.accent;
             Text {
                 text: root.app.initial;
-                color: Theme.text;
+                color: root.app.on-accent;
                 font-size: 22px * S.k;
                 font-weight: 800;
             }
@@ -138,10 +140,10 @@ component Stat inherits VerticalLayout {
 
 export component MainWindow inherits Window {
     title: "Launcher";
-    min-width: 780px * S.k;
-    min-height: 520px * S.k;
-    preferred-width: 980px * S.k;
-    preferred-height: 620px * S.k;
+    min-width: 780px;
+    min-height: 520px;
+    preferred-width: 980px;
+    preferred-height: 620px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
 
@@ -155,7 +157,7 @@ export component MainWindow inherits Window {
     callback shortcut(string);
     callback update-self();
 
-    property <float> kk: Math.min(1.8, Math.max(1.0, Math.min(root.width / 980px, root.height / 620px)));
+    property <float> kk: Math.min(1.8, Math.max(1.0, Math.min(root.width / 860px, root.height / 540px)));
     init => { S.k = root.kk; }
     changed width => { S.k = root.kk; }
     changed height => { S.k = root.kk; }
@@ -206,7 +208,7 @@ export component MainWindow inherits Window {
                         tint: Theme.warn;
                         filled: false;
                         height: 46px * S.k;
-                        min-width: 0px * S.k;
+                        min-width: 0px;
                         enabled: !root.busy;
                         clicked => { root.update-self(); }
                     }
@@ -225,9 +227,9 @@ export component MainWindow inherits Window {
             // Grande initiale en filigrane
             Text {
                 x: parent.width - self.width + 40px * S.k;
-                y: -60px * S.k;
+                y: -parent.height * 0.08;
                 text: root.cur.initial;
-                font-size: 460px * S.k;
+                font-size: max(460px * S.k, parent.height * 0.85);
                 font-weight: 800;
                 color: root.cur.accent.with-alpha(0.09);
             }
@@ -244,7 +246,7 @@ export component MainWindow inherits Window {
                 padding: 44px * S.k;
                 padding-bottom: 76px * S.k;
                 spacing: 0px * S.k;
-                Rectangle { vertical-stretch: 1; }
+                Rectangle { vertical-stretch: 1; min-height: 16px * S.k; }
                 Text {
                     text: root.cur.action == 0 ? "PAS ENCORE INSTALLÉE" : root.cur.action == 1 ? "MISE À JOUR DISPONIBLE" : "PRÊTE À LANCER";
                     color: root.cur.action == 1 ? Theme.warn : root.cur.accent.brighter(0.3);
@@ -281,6 +283,7 @@ export component MainWindow inherits Window {
                     ChunkButton {
                         label: root.busy ? "EN COURS…" : root.cur.action == 0 ? "INSTALLER" : root.cur.action == 1 ? "METTRE À JOUR" : "LANCER";
                         tint: root.cur.accent;
+                        on-tint: root.cur.on-accent;
                         enabled: !root.busy;
                         clicked => { root.primary(root.cur.id); }
                     }
@@ -294,7 +297,7 @@ export component MainWindow inherits Window {
                         clicked => { root.shortcut(root.cur.id); }
                     }
                 }
-                Rectangle { height: 40px * S.k; }
+                Rectangle { vertical-stretch: 1; min-height: 16px * S.k; }
                 HorizontalLayout {
                     spacing: 10px * S.k;
                     alignment: start;
