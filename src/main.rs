@@ -20,6 +20,7 @@ const SELF_ASSET: &str = "Launcher.exe";
 
 struct Shared {
     home: PathBuf,
+    settings: store::Settings,
     apps: Vec<App>,
     /// id → dernière version publiée (si on a pu la lire)
     latest: HashMap<String, String>,
@@ -61,7 +62,7 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
     sh.apps
         .iter()
         .map(|a| {
-            let exe = store::exe_path(&sh.home, a);
+            let exe = store::exe_path(&store::apps_dir(&sh.home, &sh.settings), a);
             let inst = sh.installed.get(&a.id).map(String::as_str);
             let latest = sh.latest.get(&a.id).map(String::as_str);
             let exists = exe.exists();
@@ -226,7 +227,12 @@ fn sync_installed_versions(st: &State) {
             g.home.clone(),
             g.apps
                 .iter()
-                .map(|a| (a.id.clone(), store::exe_path(&g.home, a)))
+                .map(|a| {
+                    (
+                        a.id.clone(),
+                        store::exe_path(&store::apps_dir(&g.home, &g.settings), a),
+                    )
+                })
                 .filter(|(_, p)| p.exists())
                 .collect(),
         )
@@ -250,7 +256,7 @@ fn sync_installed_versions(st: &State) {
 fn find(st: &State, id: &str) -> Option<(App, PathBuf, Action, Option<String>)> {
     let g = lock(st);
     let a = g.apps.iter().find(|a| a.id == id)?.clone();
-    let exe = store::exe_path(&g.home, &a);
+    let exe = store::exe_path(&store::apps_dir(&g.home, &g.settings), &a);
     let latest = g.latest.get(&a.id).cloned();
     let action = decide(
         exe.exists(),
@@ -305,6 +311,72 @@ fn on_primary(ui: &Weak<MainWindow>, st: &State, id: String) {
     });
     // Pendant le travail, l'état affiché reste celui d'avant ; le message arrive à la fin.
     say(ui, "Un instant…");
+}
+
+fn show_apps_dir(ui: &Weak<MainWindow>, st: &State) {
+    let dir = {
+        let g = lock(st);
+        store::apps_dir(&g.home, &g.settings)
+    };
+    let text: SharedString = dir.to_string_lossy().into_owned().into();
+    let ui = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = ui.upgrade() {
+            w.set_apps_dir(text);
+        }
+    });
+}
+
+/// Change le dossier d'installation (`None` = dossier par défaut) et l'enregistre.
+fn apply_apps_dir(st: &State, dir: Option<PathBuf>) -> String {
+    if let Some(d) = &dir {
+        if let Err(e) = std::fs::create_dir_all(d) {
+            return format!("Dossier inutilisable : {e}");
+        }
+        let probe = d.join(".launcher-test");
+        if let Err(e) = std::fs::write(&probe, b"") {
+            return format!("Impossible d'écrire dans ce dossier : {e}");
+        }
+        let _ = std::fs::remove_file(probe);
+    }
+    let (home, settings) = {
+        let mut g = lock(st);
+        g.settings.apps_dir = dir.map(|d| d.to_string_lossy().into_owned());
+        (g.home.clone(), g.settings.clone())
+    };
+    sync_installed_versions(st);
+    match store::save_settings(&home, &settings) {
+        Ok(()) => format!(
+            "Les applications s'installeront dans : {}",
+            store::apps_dir(&home, &settings).display()
+        ),
+        Err(e) => e,
+    }
+}
+
+fn on_choose_folder(ui: &Weak<MainWindow>, st: &State) {
+    let start = {
+        let g = lock(st);
+        store::apps_dir(&g.home, &g.settings)
+    };
+    let (ui2, st2) = (ui.clone(), st.clone());
+    run_job(ui, st, move || {
+        let msg = match net::pick_folder(&start) {
+            None => "Aucun changement.".to_string(),
+            Some(p) => apply_apps_dir(&st2, Some(p)),
+        };
+        show_apps_dir(&ui2, &st2);
+        msg
+    });
+}
+
+fn on_reset_folder(ui: &Weak<MainWindow>, st: &State) {
+    let (ui2, st2) = (ui.clone(), st.clone());
+    run_job(ui, st, move || {
+        let msg = apply_apps_dir(&st2, None);
+        show_apps_dir(&ui2, &st2);
+        msg
+    });
 }
 
 fn clean_filename(s: &str) -> String {
@@ -368,6 +440,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let apps = catalog::offline(&store::cache_path(&home));
     let st: State = Arc::new(Mutex::new(Shared {
         installed: store::load(&home),
+        settings: store::load_settings(&home),
         home,
         apps,
         latest: HashMap::new(),
@@ -395,6 +468,15 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
+    ui.on_choose_folder({
+        let (w, s) = (weak.clone(), st.clone());
+        move || on_choose_folder(&w, &s)
+    });
+    ui.on_reset_folder({
+        let (w, s) = (weak.clone(), st.clone());
+        move || on_reset_folder(&w, &s)
+    });
+    show_apps_dir(&weak, &st);
     ui.on_update_self({
         let (w, s) = (weak.clone(), st.clone());
         move || {
@@ -502,5 +584,52 @@ mod tests {
     fn noms_de_fichier() {
         assert_eq!(clean_filename("A/B:c"), "A_B_c");
         assert_eq!(clean_filename("Spodeeze"), "Spodeeze");
+    }
+}
+
+#[cfg(test)]
+mod tests_dossier {
+    use super::*;
+
+    #[test]
+    fn changement_de_dossier() {
+        let d = std::env::temp_dir().join(format!("launcher-dir-{}", std::process::id()));
+        let st: State = Arc::new(Mutex::new(Shared {
+            home: d.join("home"),
+            settings: store::Settings::default(),
+            apps: catalog::embedded(),
+            latest: HashMap::new(),
+            installed: HashMap::new(),
+            busy: false,
+        }));
+        let choisi = d.join("mes jeux");
+        let msg = apply_apps_dir(&st, Some(choisi.clone()));
+        assert!(
+            msg.starts_with("Les applications s'installeront dans"),
+            "{msg}"
+        );
+        assert!(choisi.is_dir());
+        assert!(!choisi.join(".launcher-test").exists());
+        let h = lock(&st).home.clone();
+        assert_eq!(
+            store::apps_dir(&h, &store::load_settings(&h)),
+            choisi.clone()
+        );
+        // un « dossier » qui est en fait un fichier est refusé et ne change rien
+        let fichier = d.join("fichier.txt");
+        std::fs::write(&fichier, "x").unwrap();
+        let msg = apply_apps_dir(&st, Some(fichier.join("sous")));
+        assert!(msg.starts_with("Dossier inutilisable"), "{msg}");
+        assert_eq!(
+            store::apps_dir(&h, &store::load_settings(&h)),
+            choisi.clone()
+        );
+        // retour au dossier par défaut
+        apply_apps_dir(&st, None);
+        assert_eq!(
+            store::apps_dir(&h, &store::load_settings(&h)),
+            h.join("apps")
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

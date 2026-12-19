@@ -68,3 +68,11 @@ Le launcher lit la version inscrite dans le `.exe` de chaque appli (champ « Ver
 ## Premier lancement sous Windows
 
 `Launcher.exe` n'est pas signé : après un téléchargement par navigateur, Windows peut afficher « Windows a protégé votre ordinateur ». Il faut cliquer sur « Informations complémentaires » puis « Exécuter quand même ». Les applis téléchargées ensuite par le launcher n'ont pas cette alerte.
+
+## Paramètres
+
+Le bouton **PARAMÈTRES** (tout en bas de la colonne de gauche) ouvre :
+
+- **Mises à jour** : vérifier maintenant, et mettre à jour le launcher quand une nouvelle version existe (un point orange le signale sur le bouton).
+- **Dossier d'installation** : choisir où les applications se téléchargent (réglage enregistré dans `%LOCALAPPDATA%\Launcher\settings.json`). Les applications déjà installées ailleurs ne sont pas déplacées : le launcher les voit comme « pas installées » tant qu'elles ne sont pas dans le nouveau dossier.
+- **Affichage** : plein écran. **F11** l'active et le quitte, **Échap** le quitte aussi.

@@ -311,3 +311,25 @@ mod tests_version_exe {
         assert_eq!(normalize_file_version("n/a"), None);
     }
 }
+
+/// Boîte de dialogue Windows « choisir un dossier ». `None` si l'utilisateur annule.
+pub fn pick_folder(start: &Path) -> Option<PathBuf> {
+    let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; \
+        Add-Type -AssemblyName System.Windows.Forms; \
+        $d=New-Object System.Windows.Forms.FolderBrowserDialog; \
+        $d.Description='Dossier où installer les applications'; \
+        $d.ShowNewFolderButton=$true; \
+        if ($env:LNCH_START -and (Test-Path -LiteralPath $env:LNCH_START)) { $d.SelectedPath=$env:LNCH_START }; \
+        if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }";
+    let out = creer_commande("powershell.exe")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .env("LNCH_START", start)
+        .output()
+        .ok()?;
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(s))
+    }
+}

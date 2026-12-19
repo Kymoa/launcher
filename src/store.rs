@@ -132,3 +132,67 @@ mod tests_accent {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+/// Réglages choisis par l'utilisateur (`settings.json`).
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+pub struct Settings {
+    /// Dossier où les applications sont installées ; vide = dossier par défaut.
+    #[serde(default)]
+    pub apps_dir: Option<String>,
+}
+
+fn settings_path(home: &Path) -> PathBuf {
+    home.join("settings.json")
+}
+
+pub fn load_settings(home: &Path) -> Settings {
+    std::fs::read_to_string(settings_path(home))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_settings(home: &Path, s: &Settings) -> Result<(), String> {
+    std::fs::create_dir_all(home).map_err(|e| format!("Enregistrement impossible : {e}"))?;
+    let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    let tmp = home.join("settings.json.tmp");
+    std::fs::write(&tmp, json)
+        .and_then(|_| std::fs::rename(&tmp, settings_path(home)))
+        .map_err(|e| format!("Enregistrement impossible : {e}"))
+}
+
+/// Dossier d'installation : celui choisi (s'il est valide), sinon `<home>\apps`.
+pub fn apps_dir(home: &Path, s: &Settings) -> PathBuf {
+    match s.apps_dir.as_deref().map(str::trim) {
+        Some(d) if !d.is_empty() && Path::new(d).is_absolute() => PathBuf::from(d),
+        _ => home.join("apps"),
+    }
+}
+
+#[cfg(test)]
+mod tests_settings {
+    use super::*;
+
+    #[test]
+    fn dossier_d_installation() {
+        let d = std::env::temp_dir().join(format!("launcher-set-{}", std::process::id()));
+        assert_eq!(load_settings(&d), Settings::default());
+        assert_eq!(apps_dir(&d, &Settings::default()), d.join("apps"));
+        let s = Settings {
+            apps_dir: Some(d.join("choisi").to_string_lossy().into_owned()),
+        };
+        save_settings(&d, &s).unwrap();
+        assert_eq!(load_settings(&d), s);
+        assert_eq!(apps_dir(&d, &s), d.join("choisi"));
+        // un chemin relatif ou vide est ignoré
+        for bad in ["", "  ", "relatif\\x"] {
+            let s = Settings {
+                apps_dir: Some(bad.into()),
+            };
+            assert_eq!(apps_dir(&d, &s), d.join("apps"));
+        }
+        std::fs::write(settings_path(&d), "pas du json").unwrap();
+        assert_eq!(load_settings(&d), Settings::default());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

@@ -15,6 +15,7 @@ global Theme {
     out property <color> text-faint: #8c8c8c;
     out property <color> ok: #4ade80;
     out property <color> warn: #fbbf24;
+    out property <color> brand: #ff5c00;
     out property <length> radius: 6px * S.k;
 }
 
@@ -157,6 +158,11 @@ export component MainWindow inherits Window {
     callback shortcut(string);
     callback update-self();
     callback check-updates();
+    callback choose-folder();
+    callback reset-folder();
+    // Dossier où les applications s'installent
+    in property <string> apps-dir;
+    in-out property <bool> settings-open: false;
 
     property <float> kk: Math.min(1.8, Math.max(1.0, Math.min(root.width / 860px, root.height / 540px)));
     init => { S.k = root.kk; }
@@ -167,6 +173,19 @@ export component MainWindow inherits Window {
     property <int> sel: root.selected < root.rows.length ? root.selected : 0;
     property <AppRow> cur: root.rows[root.sel];
 
+    FocusScope {
+      width: 0px;
+      height: 0px;
+      init => { self.focus(); }
+      key-pressed(e) => {
+        if (e.text == Key.F11) { root.full-screen = !root.full-screen; return accept; }
+        if (e.text == Key.Escape) {
+            if (root.settings-open) { root.settings-open = false; return accept; }
+            if (root.full-screen) { root.full-screen = false; return accept; }
+        }
+        reject
+      }
+    }
     HorizontalLayout {
         // ── Colonne de gauche : les applications ─────────────────────────────
         Rectangle {
@@ -174,7 +193,7 @@ export component MainWindow inherits Window {
             background: Theme.rail;
             VerticalLayout {
                 padding-top: 26px * S.k;
-                padding-bottom: 18px * S.k;
+                padding-bottom: 110px * S.k;
                 spacing: 20px * S.k;
                 HorizontalLayout {
                     padding-left: 20px * S.k;
@@ -189,39 +208,32 @@ export component MainWindow inherits Window {
                     }
                     Text { text: "LAUNCHER"; color: Theme.text; font-size: 17px * S.k; font-weight: 800; letter-spacing: 3px * S.k; }
                 }
-                Flickable {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        alignment: start;
-                        for app[i] in root.rows: RailItem {
-                            app: app;
-                            selected: i == root.sel;
-                            chosen => { root.selected = i; }
-                        }
-                    }
-                }
-                VerticalLayout {
-                    padding-left: 20px * S.k;
-                    padding-right: 20px * S.k;
-                    spacing: 10px * S.k;
-                    if root.self-update != "": ChunkButton {
-                        label: "MISE À JOUR DU LAUNCHER";
-                        tint: Theme.warn;
-                        filled: false;
-                        height: 46px * S.k;
-                        min-width: 0px;
-                        enabled: !root.busy;
-                        clicked => { root.update-self(); }
-                    }
+                Flickable { min-height: 0px; vertical-stretch: 1; VerticalLayout { alignment: start; for app[i] in root.rows: RailItem { app: app; selected: i == root.sel; chosen => { root.selected = i; root.settings-open = false; } } } }
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-left: 20px * S.k;
+                padding-right: 20px * S.k;
+                padding-bottom: 18px * S.k;
+                spacing: 10px * S.k;
+                Text { text: "Launcher v" + root.launcher-version; color: Theme.text-faint; font-size: 12px * S.k; }
+                Rectangle {
+                    height: 44px * S.k;
                     ChunkButton {
-                        label: "VÉRIFIER LES MISES À JOUR";
+                        label: "PARAMÈTRES";
                         filled: false;
-                        height: 40px * S.k;
+                        height: parent.height;
                         min-width: 0px;
-                        enabled: !root.busy;
-                        clicked => { root.check-updates(); }
+                        clicked => { root.settings-open = !root.settings-open; }
                     }
-                    Text { text: "Launcher v" + root.launcher-version; color: Theme.text-faint; font-size: 12px * S.k; }
+                    if root.self-update != "": Rectangle {
+                        x: parent.width - 22px * S.k;
+                        y: 10px * S.k;
+                        width: 10px * S.k;
+                        height: 10px * S.k;
+                        border-radius: 5px * S.k;
+                        background: Theme.warn;
+                    }
                 }
             }
             Rectangle { x: parent.width - 1px; width: 1px * S.k; background: Theme.line; }
@@ -323,6 +335,102 @@ export component MainWindow inherits Window {
                         font-size: 13px * S.k;
                         wrap: word-wrap;
                         horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            // ── Paramètres : recouvre la vitrine ──
+            if root.settings-open: Rectangle {
+                background: Theme.bg;
+                TouchArea { }
+                Flickable {
+                    VerticalLayout {
+                        padding: 44px * S.k;
+                        padding-bottom: 60px * S.k;
+                        spacing: 10px * S.k;
+                        alignment: start;
+                        Text { text: "PARAMÈTRES"; color: Theme.brand; font-size: 12px * S.k; font-weight: 800; letter-spacing: 2px * S.k; }
+                        Text { text: "Réglages"; color: Theme.text; font-size: 38px * S.k; font-weight: 800; }
+                        Rectangle { height: 18px * S.k; }
+
+                        Text { text: "MISES À JOUR"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        Text {
+                            text: root.self-update != "" ? "Launcher v" + root.launcher-version + " : la version " + root.self-update + " est disponible." : "Launcher v" + root.launcher-version;
+                            color: Theme.text-muted;
+                            font-size: 15px * S.k;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 16px * S.k;
+                            alignment: start;
+                            ChunkButton {
+                                label: "VÉRIFIER LES MISES À JOUR";
+                                filled: false;
+                                height: 46px * S.k;
+                                min-width: 100px * S.k;
+                                preferred-width: 300px * S.k;
+                                enabled: !root.busy;
+                                clicked => { root.check-updates(); }
+                            }
+                            if root.self-update != "": ChunkButton {
+                                label: "METTRE À JOUR LE LAUNCHER";
+                                tint: Theme.warn;
+                                on-tint: #000000;
+                                height: 46px * S.k;
+                                min-width: 100px * S.k;
+                                preferred-width: 320px * S.k;
+                                enabled: !root.busy;
+                                clicked => { root.update-self(); }
+                            }
+                        }
+                        Rectangle { height: 12px * S.k; }
+
+                        Text { text: "DOSSIER D'INSTALLATION"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        Text { text: root.apps-dir; color: Theme.text; font-size: 15px * S.k; wrap: word-wrap; }
+                        Text {
+                            text: "Les applications déjà installées ailleurs ne sont pas déplacées.";
+                            color: Theme.text-faint;
+                            font-size: 13px * S.k;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 16px * S.k;
+                            alignment: start;
+                            ChunkButton {
+                                label: "CHOISIR UN DOSSIER…";
+                                filled: false;
+                                height: 46px * S.k;
+                                min-width: 100px * S.k;
+                                preferred-width: 300px * S.k;
+                                enabled: !root.busy;
+                                clicked => { root.choose-folder(); }
+                            }
+                            ChunkButton {
+                                label: "PAR DÉFAUT";
+                                filled: false;
+                                height: 46px * S.k;
+                                min-width: 100px * S.k;
+                                preferred-width: 200px * S.k;
+                                enabled: !root.busy;
+                                clicked => { root.reset-folder(); }
+                            }
+                        }
+                        Rectangle { height: 12px * S.k; }
+
+                        Text { text: "AFFICHAGE"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        HorizontalLayout {
+                            alignment: start;
+                            ChunkButton {
+                                label: root.full-screen ? "QUITTER LE PLEIN ÉCRAN (F11)" : "PLEIN ÉCRAN (F11)";
+                                filled: false;
+                                height: 46px * S.k;
+                                min-width: 100px * S.k;
+                                preferred-width: 360px * S.k;
+                                clicked => { root.full-screen = !root.full-screen; }
+                            }
+                        }
+                        Rectangle { height: 12px * S.k; }
+                        Text { text: root.status; color: Theme.text-muted; font-size: 13px * S.k; wrap: word-wrap; }
                     }
                 }
             }
