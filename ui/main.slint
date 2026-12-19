@@ -164,7 +164,7 @@ export component MainWindow inherits Window {
     in property <string> apps-dir;
     in-out property <bool> settings-open: false;
 
-    property <float> kk: Math.min(1.8, Math.max(1.0, Math.min(root.width / 860px, root.height / 540px)));
+    property <float> kk: Math.min(1.25, Math.max(1.0, Math.min(root.width / 860px, root.height / 540px)));
     init => { S.k = root.kk; }
     changed width => { S.k = root.kk; }
     changed height => { S.k = root.kk; }
@@ -189,7 +189,7 @@ export component MainWindow inherits Window {
     HorizontalLayout {
         // ── Colonne de gauche : les applications ─────────────────────────────
         Rectangle {
-            width: 280px * S.k;
+            width: Math.min(420px, Math.max(280px * S.k, root.width * 0.22));
             background: Theme.rail;
             VerticalLayout {
                 padding-top: 26px * S.k;
@@ -288,7 +288,7 @@ export component MainWindow inherits Window {
                     color: Theme.text-muted;
                     font-size: 17px * S.k;
                     wrap: word-wrap;
-                    max-width: 520px * S.k;
+                    max-width: Math.max(520px * S.k, root.width * 0.4);
                 }
                 Rectangle { height: 26px * S.k; }
                 HorizontalLayout {
@@ -433,6 +433,18 @@ export component MainWindow inherits Window {
                         Text { text: root.status; color: Theme.text-muted; font-size: 13px * S.k; wrap: word-wrap; }
                     }
                 }
+            }
+
+            // Plein écran : toujours à portée de clic (F11 ou Échap fonctionnent aussi)
+            Rectangle {
+                x: parent.width - self.width - 18px * S.k;
+                y: 14px * S.k;
+                width: 190px * S.k;
+                height: 30px * S.k;
+                border-radius: 4px * S.k;
+                background: fsa.has-hover ? #ffffff30 : #ffffff14;
+                Text { text: root.full-screen ? "Quitter le plein écran" : "Plein écran (F11)"; color: Theme.text-muted; font-size: 12px * S.k; font-weight: 700; }
+                fsa := TouchArea { mouse-cursor: pointer; clicked => { root.full-screen = !root.full-screen; } }
             }
 
             // Barre de progression sans fin pendant un téléchargement
