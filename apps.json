@@ -9,6 +9,16 @@
       "accent": "#8b5cf6",
       "icon": "https://raw.githubusercontent.com/Kymoa/spodeeze/main/assets/icons/spodeeze.png",
       "data": "%APPDATA%\\Spodeeze"
+    },
+    {
+      "id": "tierlist",
+      "name": "Tier list",
+      "description": "Tier list d'images : choisis un dossier, glisse les images sur les lignes, exporte en PNG.",
+      "repo": "Kymoa/tierlist",
+      "asset": "TierList.exe",
+      "accent": "#f97316",
+      "icon": "https://raw.githubusercontent.com/Kymoa/tierlist/main/src-tauri/icons/icon.png",
+      "data": "%LOCALAPPDATA%\\com.tierlist.app"
     }
   ]
 }
