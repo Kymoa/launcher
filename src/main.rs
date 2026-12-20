@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 slint::include_modules!();
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const SELF_REPO: &str = "wofime/launcher";
+const SELF_REPO: &str = "Kymoa/launcher";
 const SELF_ASSET: &str = "Launcher.exe";
 
 struct Shared {

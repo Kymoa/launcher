@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use std::path::Path;
 
-pub const REMOTE_URL: &str = "https://raw.githubusercontent.com/wofime/launcher/main/apps.json";
+pub const REMOTE_URL: &str = "https://raw.githubusercontent.com/Kymoa/launcher/main/apps.json";
 const EMBEDDED: &str = include_str!("../apps.json");
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

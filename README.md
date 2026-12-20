@@ -16,7 +16,7 @@ Pas besoin de recompiler : il suffit d'ajouter une entrée dans [`apps.json`](ap
   "id": "monappli",
   "name": "Mon appli",
   "description": "Une phrase courte.",
-  "repo": "wofime/monappli",
+  "repo": "Kymoa/monappli",
   "asset": "MonAppli.exe"
 }
 ```

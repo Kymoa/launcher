@@ -145,12 +145,12 @@ mod tests {
     #[test]
     fn etiquette_depuis_adresse() {
         assert_eq!(
-            tag_from_url("https://github.com/wofime/spodeeze/releases/tag/v0.16.0"),
+            tag_from_url("https://github.com/Kymoa/spodeeze/releases/tag/v0.16.0"),
             Some("v0.16.0".into())
         );
-        assert_eq!(tag_from_url("https://github.com/wofime/x/releases"), None);
+        assert_eq!(tag_from_url("https://github.com/Kymoa/x/releases"), None);
         assert_eq!(
-            tag_from_url("https://github.com/wofime/x/releases/tag/nightly"),
+            tag_from_url("https://github.com/Kymoa/x/releases/tag/nightly"),
             None
         );
     }
@@ -196,7 +196,7 @@ mod tests {
         let err = install_exe(
             &exe,
             "Copie",
-            "wofime/spodeeze",
+            "Kymoa/spodeeze",
             "Spodeeze.exe",
             "v0.16.0",
             true,
@@ -217,11 +217,11 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let exe = d.join("Spodeeze.exe");
         std::fs::write(&exe, b"ancien").unwrap();
-        let tag = latest_tag("wofime/spodeeze").unwrap();
+        let tag = latest_tag("Kymoa/spodeeze").unwrap();
         install_exe(
             &exe,
             "Spodeeze",
-            "wofime/spodeeze",
+            "Kymoa/spodeeze",
             "Spodeeze.exe",
             &tag,
             true,
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     #[ignore]
     fn depot_sans_version() {
-        let e = latest_tag("wofime/depot-qui-n-existe-pas").unwrap_err();
+        let e = latest_tag("Kymoa/depot-qui-n-existe-pas").unwrap_err();
         assert!(
             e.contains("Aucune version") || e.contains("Connexion"),
             "{e}"
@@ -258,7 +258,7 @@ mod tests {
         assert!(install_exe(
             &exe,
             "Spodeeze",
-            "wofime/spodeeze",
+            "Kymoa/spodeeze",
             "Spodeeze.exe",
             "v99.0.0",
             true
