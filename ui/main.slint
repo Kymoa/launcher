@@ -233,6 +233,8 @@ export component MainWindow inherits Window {
     callback primary(string);
     callback shortcut(string);
     callback update-self();
+    // TEMPORAIRE : mod Téléchargement de Spodeeze
+    callback update-mod();
     callback check-updates();
     callback choose-folder();
     callback reset-folder();
@@ -421,6 +423,18 @@ export component MainWindow inherits Window {
                         preferred-width: 210px * S.k;
                         enabled: !root.busy;
                         clicked => { root.shortcut(root.cur.id); }
+                    }
+                }
+                if root.cur.id == "spodeeze": Rectangle { height: 12px * S.k; }
+                if root.cur.id == "spodeeze": HorizontalLayout {
+                    alignment: start;
+                    ChunkButton {
+                        label: "MOD TÉLÉCHARGEMENT 2.7";
+                        tint: root.cur.accent;
+                        filled: false;
+                        preferred-width: 300px * S.k;
+                        enabled: !root.busy;
+                        clicked => { root.update-mod(); }
                     }
                 }
                 Rectangle { vertical-stretch: 1; min-height: 16px * S.k; }
