@@ -366,7 +366,7 @@ export component MainWindow inherits Window {
 
             VerticalLayout {
                 padding: 44px * S.k;
-                padding-bottom: 76px * S.k;
+                padding-bottom: (root.cur.id == "spodeeze" ? 52px : 76px) * S.k;
                 spacing: 0px * S.k;
                 Rectangle { vertical-stretch: 1; min-height: 16px * S.k; }
                 if root.cur.has-icon: Image {
@@ -405,7 +405,7 @@ export component MainWindow inherits Window {
                     Stat { label: "INSTALLÉE"; value: root.cur.installed; }
                     Stat { label: "DERNIÈRE VERSION"; value: root.cur.latest; }
                 }
-                Rectangle { height: 32px * S.k; }
+                Rectangle { height: (root.cur.id == "spodeeze" ? 22px : 32px) * S.k; }
                 HorizontalLayout {
                     spacing: 16px * S.k;
                     alignment: start;
@@ -425,11 +425,12 @@ export component MainWindow inherits Window {
                         clicked => { root.shortcut(root.cur.id); }
                     }
                 }
-                if root.cur.id == "spodeeze": Rectangle { height: 12px * S.k; }
+                if root.cur.id == "spodeeze": Rectangle { height: 10px * S.k; }
                 if root.cur.id == "spodeeze": HorizontalLayout {
                     alignment: start;
                     ChunkButton {
                         label: "MOD TÉLÉCHARGEMENT 2.7";
+                        height: 44px * S.k;
                         tint: root.cur.accent;
                         filled: false;
                         preferred-width: 300px * S.k;
