@@ -1,28 +1,10 @@
 //! Raccourci sur le Bureau (PowerShell + WScript.Shell). N'écrase jamais un raccourci existant.
 
-use crate::net::creer_commande;
+use crate::net;
 use std::path::{Path, PathBuf};
 
 fn powershell(script: &str, envs: &[(&str, &Path)]) -> Result<String, String> {
-    let mut cmd = creer_commande("powershell.exe");
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        script,
-    ]);
-    for (k, v) in envs {
-        cmd.env(k, v);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("PowerShell introuvable : {e}"))?;
-    if !out.status.success() {
-        return Err("Raccourci impossible à créer.".into());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    net::powershell(script, envs).map_err(|_| "Raccourci impossible à créer.".into())
 }
 
 /// Dossier Bureau (suit la redirection OneDrive). `LAUNCHER_DESKTOP` le remplace pour les essais.

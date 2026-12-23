@@ -2,7 +2,7 @@
 // francs et horizon en pixels (Natyra). Une seule chose domine : le bouton de l'appli choisie.
 
 global S {
-    // Facteur d'échelle de l'interface : 1 en fenêtre normale, jusqu'à 1.8 en plein écran.
+    // Facteur d'échelle de l'interface : 1 en fenêtre normale, jusqu'à 1.25 en Auto, 1.5 au choix.
     in-out property <float> k: 1;
     // Réglage « réduire les animations »
     in-out property <bool> reduce: false;
@@ -91,6 +91,21 @@ component ChunkButton inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
+}
+
+// Bouton secondaire : plus petit, juste assez large pour son texte.
+component SmallButton inherits ChunkButton {
+    filled: false;
+    height: 42px * S.k;
+    preferred-width: self.min-width;
+}
+
+// Petit titre gris en capitales.
+component SectionTitle inherits Text {
+    color: Theme.text-faint;
+    font-size: 11px * S.k;
+    font-weight: 700;
+    letter-spacing: 1.5px * S.k;
 }
 
 component RailItem inherits Rectangle {
@@ -220,7 +235,7 @@ component Stat inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
     spacing: 4px * S.k;
-    Text { text: root.label; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+    SectionTitle { text: root.label; }
     Text { text: root.value; color: Theme.text; font-size: 20px * S.k; font-weight: 700; }
 }
 
@@ -427,7 +442,7 @@ export component MainWindow inherits Window {
                     Stat { label: "INSTALLÉE"; value: root.cur.installed; }
                     Stat { label: "DERNIÈRE VERSION"; value: root.cur.latest; }
                 }
-                Rectangle { height: (root.cur.id == "spodeeze" ? 22px : 32px) * S.k; }
+                Rectangle { height: 32px * S.k; }
                 HorizontalLayout {
                     spacing: 16px * S.k;
                     alignment: start;
@@ -444,11 +459,8 @@ export component MainWindow inherits Window {
                 if root.cur.can-shortcut: HorizontalLayout {
                     spacing: 12px * S.k;
                     alignment: start;
-                    if root.cur.can-shortcut: ChunkButton {
+                    SmallButton {
                         label: "RACCOURCI BUREAU";
-                        filled: false;
-                        height: 42px * S.k;
-                        preferred-width: self.min-width;
                         enabled: !root.busy;
                         clicked => { root.shortcut(root.cur.id); }
                     }
@@ -503,7 +515,7 @@ export component MainWindow inherits Window {
                         Text { text: "Paramètres"; color: Theme.text; font-size: 38px * S.k; font-weight: 800; }
                         Rectangle { height: 18px * S.k; }
 
-                        Text { text: "MISES À JOUR"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        SectionTitle { text: "MISES À JOUR"; }
                         Text {
                             text: root.self-update != "" ? "Launcher v" + root.launcher-version + " : la version " + root.self-update + " est disponible." : "Launcher v" + root.launcher-version;
                             color: Theme.text-muted;
@@ -515,11 +527,8 @@ export component MainWindow inherits Window {
                             alignment: start;
                             HorizontalLayout {
                                 alignment: start;
-                            ChunkButton {
+                            SmallButton {
                                 label: "VÉRIFIER LES MISES À JOUR";
-                                filled: false;
-                                height: 42px * S.k;
-                                preferred-width: self.min-width;
                                 enabled: !root.busy;
                                 clicked => { root.check-updates(); }
                             }
@@ -538,7 +547,7 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { height: 12px * S.k; }
 
-                        Text { text: "DOSSIER D'INSTALLATION"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        SectionTitle { text: "DOSSIER D'INSTALLATION"; }
                         Text { text: root.apps-dir; color: Theme.text; font-size: 15px * S.k; wrap: word-wrap; }
                         Text {
                             text: "Les applications déjà installées ailleurs ne sont pas déplacées.";
@@ -549,26 +558,20 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 16px * S.k;
                             alignment: start;
-                            ChunkButton {
+                            SmallButton {
                                 label: "CHOISIR UN DOSSIER…";
-                                filled: false;
-                                height: 42px * S.k;
-                                preferred-width: self.min-width;
                                 enabled: !root.busy;
                                 clicked => { root.choose-folder(); }
                             }
-                            ChunkButton {
+                            SmallButton {
                                 label: "PAR DÉFAUT";
-                                filled: false;
-                                height: 42px * S.k;
-                                preferred-width: self.min-width;
                                 enabled: !root.busy;
                                 clicked => { root.reset-folder(); }
                             }
                         }
                         Rectangle { height: 12px * S.k; }
 
-                        Text { text: "AFFICHAGE"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        SectionTitle { text: "AFFICHAGE"; }
                         Text { text: "Taille de l'interface"; color: Theme.text-muted; font-size: 14px * S.k; }
                         Choice {
                             labels: ["Auto", "100 %", "125 %", "150 %"];
@@ -578,11 +581,8 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             alignment: start;
-                            ChunkButton {
+                            SmallButton {
                                 label: root.full-screen ? "QUITTER LE PLEIN ÉCRAN (F11)" : "PLEIN ÉCRAN (F11)";
-                                filled: false;
-                                height: 42px * S.k;
-                                preferred-width: self.min-width;
                                 clicked => { root.full-screen = !root.full-screen; }
                             }
                         }
@@ -603,7 +603,7 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { height: 12px * S.k; }
 
-                        Text { text: "LANCEMENT"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        SectionTitle { text: "LANCEMENT"; }
                         Text { text: "Après avoir lancé une application, le launcher…"; color: Theme.text-muted; font-size: 14px * S.k; wrap: word-wrap; }
                         Choice {
                             labels: ["reste ouvert", "se réduit", "se ferme"];
@@ -613,7 +613,7 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { height: 12px * S.k; }
 
-                        Text { text: "APPLICATIONS"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        SectionTitle { text: "APPLICATIONS"; }
                         for app in root.rows: HorizontalLayout {
                             spacing: 16px * S.k;
                             height: 40px * S.k;
@@ -635,7 +635,7 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { height: 12px * S.k; }
 
-                        Text { text: "AVANCÉ"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
+                        SectionTitle { text: "AVANCÉ"; }
                         HorizontalLayout {
                             alignment: start;
                             ChunkButton {

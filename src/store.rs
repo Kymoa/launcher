@@ -91,13 +91,19 @@ pub fn load(home: &Path) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-pub fn save(home: &Path, map: &HashMap<String, String>) -> Result<(), String> {
-    std::fs::create_dir_all(home).map_err(|e| format!("Enregistrement impossible : {e}"))?;
-    let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
-    let tmp = home.join("installed.json.tmp");
-    std::fs::write(&tmp, json)
-        .and_then(|_| std::fs::rename(&tmp, installed_path(home)))
+/// Écrit `value` en JSON, via un fichier temporaire : l'ancien reste intact en cas d'échec.
+fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    path.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| std::fs::write(&tmp, json))
+        .and_then(|_| std::fs::rename(&tmp, path))
         .map_err(|e| format!("Enregistrement impossible : {e}"))
+}
+
+pub fn save(home: &Path, map: &HashMap<String, String>) -> Result<(), String> {
+    write_json(&installed_path(home), map)
 }
 
 #[cfg(test)]
@@ -201,12 +207,7 @@ pub fn load_settings(home: &Path) -> Settings {
 }
 
 pub fn save_settings(home: &Path, s: &Settings) -> Result<(), String> {
-    std::fs::create_dir_all(home).map_err(|e| format!("Enregistrement impossible : {e}"))?;
-    let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    let tmp = home.join("settings.json.tmp");
-    std::fs::write(&tmp, json)
-        .and_then(|_| std::fs::rename(&tmp, settings_path(home)))
-        .map_err(|e| format!("Enregistrement impossible : {e}"))
+    write_json(&settings_path(home), s)
 }
 
 /// Dossier d'installation : celui choisi (s'il est valide), sinon `<home>\apps`.

@@ -38,9 +38,7 @@ pub fn remove_app(exe: &Path, name: &str) -> Result<(), String> {
         return Err(format!("{name} est ouverte : ferme-la d'abord."));
     }
     for e in ["", ".old", ".new"] {
-        let mut p = exe.as_os_str().to_owned();
-        p.push(e);
-        let p = PathBuf::from(p);
+        let p = crate::net::nom(exe, e);
         match std::fs::remove_file(&p) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}

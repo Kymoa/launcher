@@ -54,7 +54,8 @@ pub fn is_running(exe: &Path) -> bool {
     exe.exists() && std::fs::OpenOptions::new().write(true).open(exe).is_err()
 }
 
-fn nom(p: &Path, ext: &str) -> PathBuf {
+/// `p` avec `ext` ajouté au bout (« X.exe » → « X.exe.old »).
+pub fn nom(p: &Path, ext: &str) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(ext);
     PathBuf::from(s)
@@ -280,19 +281,34 @@ pub fn normalize_file_version(s: &str) -> Option<String> {
     crate::version::parse(s).map(|_| s.to_string())
 }
 
-/// Version inscrite dans le .exe lui-même (fiable même si l'appli s'est mise à jour toute seule).
-pub fn exe_version(exe: &Path) -> Option<String> {
+/// Sortie d'un petit script PowerShell sans fenêtre ; les valeurs passent par des variables d'environnement.
+pub fn powershell(script: &str, envs: &[(&str, &Path)]) -> Result<String, String> {
     let out = creer_commande("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
             "-Command",
-            "(Get-Item -LiteralPath $env:LNCH_EXE).VersionInfo.FileVersion",
+            script,
         ])
-        .env("LNCH_EXE", exe)
+        .envs(envs.iter().copied())
         .output()
-        .ok()?;
-    normalize_file_version(&String::from_utf8_lossy(&out.stdout))
+        .map_err(|e| format!("PowerShell introuvable : {e}"))?;
+    if !out.status.success() {
+        return Err("Commande PowerShell refusée.".into());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Version inscrite dans le .exe lui-même (fiable même si l'appli s'est mise à jour toute seule).
+pub fn exe_version(exe: &Path) -> Option<String> {
+    let out = powershell(
+        "(Get-Item -LiteralPath $env:LNCH_EXE).VersionInfo.FileVersion",
+        &[("LNCH_EXE", exe)],
+    )
+    .ok()?;
+    normalize_file_version(&out)
 }
 
 #[cfg(test)]

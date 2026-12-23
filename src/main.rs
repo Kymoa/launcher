@@ -31,6 +31,24 @@ struct Shared {
     busy: bool,
 }
 
+impl Shared {
+    fn apps_dir(&self) -> PathBuf {
+        store::apps_dir(&self.home, &self.settings)
+    }
+
+    fn exe(&self, app: &App) -> PathBuf {
+        store::exe_path(&self.apps_dir(), app)
+    }
+
+    fn action(&self, app: &App) -> Action {
+        decide(
+            self.exe(app).exists(),
+            self.installed.get(&app.id).map(String::as_str),
+            self.latest.get(&app.id).map(String::as_str),
+        )
+    }
+}
+
 type State = Arc<Mutex<Shared>>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -83,15 +101,15 @@ fn load_icon(path: &std::path::Path) -> Option<slint::Image> {
     })
 }
 
-fn build_rows(sh: &Shared, icons: bool) -> Vec<AppRow> {
+/// Lignes à afficher (à appeler depuis le fil de l'interface, à cause des logos).
+fn build_rows(sh: &Shared) -> Vec<AppRow> {
     sh.apps
         .iter()
         .map(|a| {
-            let exe = store::exe_path(&store::apps_dir(&sh.home, &sh.settings), a);
             let inst = sh.installed.get(&a.id).map(String::as_str);
             let latest = sh.latest.get(&a.id).map(String::as_str);
-            let exists = exe.exists();
-            let action = decide(exists, inst, latest);
+            let action = sh.action(a);
+            let exists = action != Action::Install;
             let installed = match (exists, inst) {
                 (true, Some(i)) => i.to_string(),
                 (true, None) => "inconnue".to_string(),
@@ -109,11 +127,7 @@ fn build_rows(sh: &Shared, icons: bool) -> Vec<AppRow> {
                 from_app.as_deref(),
                 a.accent.as_deref(),
             ));
-            let icon = if icons {
-                load_icon(&store::icon_path(&sh.home, &a.id))
-            } else {
-                None
-            };
+            let icon = load_icon(&store::icon_path(&sh.home, &a.id));
             AppRow {
                 has_icon: icon.is_some(),
                 icon: icon.unwrap_or_default(),
@@ -153,34 +167,22 @@ fn build_rows(sh: &Shared, icons: bool) -> Vec<AppRow> {
         .collect()
 }
 
+/// Exécute `f` sur le fil de l'interface, si la fenêtre existe encore.
+fn on_ui(ui: &Weak<MainWindow>, f: impl FnOnce(MainWindow) + Send + 'static) {
+    let _ = ui.upgrade_in_event_loop(f);
+}
+
 fn push_rows(ui: &Weak<MainWindow>, st: &State) {
-    let (ui, st) = (ui.clone(), st.clone());
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(w) = ui.upgrade() {
-            let rows = build_rows(&lock(&st), true);
-            w.set_rows(ModelRc::new(VecModel::from(rows)));
-        }
+    let st = st.clone();
+    on_ui(ui, move |w| {
+        let rows = build_rows(&lock(&st));
+        w.set_rows(ModelRc::new(VecModel::from(rows)));
     });
 }
 
 fn say(ui: &Weak<MainWindow>, text: impl Into<String>) {
     let text: SharedString = text.into().into();
-    let ui = ui.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(w) = ui.upgrade() {
-            w.set_status(text);
-        }
-    });
-}
-
-fn set_busy(ui: &Weak<MainWindow>, st: &State, busy: bool) {
-    lock(st).busy = busy;
-    let ui = ui.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(w) = ui.upgrade() {
-            w.set_busy(busy);
-        }
-    });
+    on_ui(ui, move |w| w.set_status(text));
 }
 
 /// Lance `job` dans un fil, un seul travail à la fois.
@@ -192,13 +194,14 @@ fn run_job(ui: &Weak<MainWindow>, st: &State, job: impl FnOnce() -> String + Sen
         }
         g.busy = true;
     }
+    on_ui(ui, |w| w.set_busy(true));
     let (ui, st) = (ui.clone(), st.clone());
-    set_busy(&ui, &st, true);
     std::thread::spawn(move || {
         let msg = job();
         say(&ui, msg);
         push_rows(&ui, &st);
-        set_busy(&ui, &st, false);
+        lock(&st).busy = false;
+        on_ui(&ui, |w| w.set_busy(false));
     });
 }
 
@@ -251,20 +254,16 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
             any_ok = true;
             if version::newer(&tag, VERSION) {
                 has_update = true;
-                let ui2 = ui.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(w) = ui2.upgrade() {
-                        w.set_self_update(tag.into());
-                    }
-                });
+                on_ui(&ui, move |w| w.set_self_update(tag.into()));
             }
         }
         for j in icon_jobs {
             let _ = j.join();
         }
         sync_installed_versions(&st);
-        if build_rows(&lock(&st), false).iter().any(|r| r.action == 1) {
-            has_update = true;
+        {
+            let g = lock(&st);
+            has_update |= g.apps.iter().any(|a| g.action(a) == Action::Update);
         }
         push_rows(&ui, &st);
         if !quiet {
@@ -290,12 +289,7 @@ fn sync_installed_versions(st: &State) {
             g.home.clone(),
             g.apps
                 .iter()
-                .map(|a| {
-                    (
-                        a.id.clone(),
-                        store::exe_path(&store::apps_dir(&g.home, &g.settings), a),
-                    )
-                })
+                .map(|a| (a.id.clone(), g.exe(a)))
                 .filter(|(_, p)| p.exists())
                 .collect(),
         )
@@ -319,13 +313,8 @@ fn sync_installed_versions(st: &State) {
 fn find(st: &State, id: &str) -> Option<(App, PathBuf, Action, Option<String>)> {
     let g = lock(st);
     let a = g.apps.iter().find(|a| a.id == id)?.clone();
-    let exe = store::exe_path(&store::apps_dir(&g.home, &g.settings), &a);
+    let (exe, action) = (g.exe(&a), g.action(&a));
     let latest = g.latest.get(&a.id).cloned();
-    let action = decide(
-        exe.exists(),
-        g.installed.get(&a.id).map(String::as_str),
-        latest.as_deref(),
-    );
     Some((a, exe, action, latest))
 }
 
@@ -380,17 +369,8 @@ fn on_primary(ui: &Weak<MainWindow>, st: &State, id: String) {
 }
 
 fn show_apps_dir(ui: &Weak<MainWindow>, st: &State) {
-    let dir = {
-        let g = lock(st);
-        store::apps_dir(&g.home, &g.settings)
-    };
-    let text: SharedString = dir.to_string_lossy().into_owned().into();
-    let ui = ui.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(w) = ui.upgrade() {
-            w.set_apps_dir(text);
-        }
-    });
+    let text: SharedString = lock(st).apps_dir().to_string_lossy().into_owned().into();
+    on_ui(ui, move |w| w.set_apps_dir(text));
 }
 
 /// Change le dossier d'installation (`None` = dossier par défaut) et l'enregistre.
@@ -421,10 +401,7 @@ fn apply_apps_dir(st: &State, dir: Option<PathBuf>) -> String {
 }
 
 fn on_choose_folder(ui: &Weak<MainWindow>, st: &State) {
-    let start = {
-        let g = lock(st);
-        store::apps_dir(&g.home, &g.settings)
-    };
+    let start = lock(st).apps_dir();
     let (ui2, st2) = (ui.clone(), st.clone());
     run_job(ui, st, move || {
         let msg = match net::pick_folder(&start) {
@@ -560,12 +537,9 @@ fn on_reset_settings(ui: &Weak<MainWindow>, st: &State) {
     sync_installed_versions(st);
     show_apps_dir(ui, st);
     push_rows(ui, st);
-    let ui2 = ui.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(w) = ui2.upgrade() {
-            show_settings(&w, &settings);
-            w.window().set_fullscreen(false);
-        }
+    on_ui(ui, move |w| {
+        show_settings(&w, &settings);
+        w.window().set_fullscreen(false);
     });
     say(ui, msg);
 }
@@ -744,7 +718,7 @@ fn main() -> Result<(), slint::PlatformError> {
             slint::TimerMode::Repeated,
             std::time::Duration::from_secs(2),
             move || {
-                let rows = build_rows(&lock(&s), true);
+                let rows = build_rows(&lock(&s));
                 let sig: Vec<_> = rows.iter().map(|r| (r.id.clone(), r.accent)).collect();
                 if sig != last {
                     last = sig;
@@ -780,11 +754,7 @@ fn main() -> Result<(), slint::PlatformError> {
     );
 
     refresh(weak, st, false);
-    let result = ui.run();
-    drop(timer);
-    drop(recheck);
-    drop(icon_timer);
-    result
+    ui.run()
 }
 
 #[cfg(test)]
