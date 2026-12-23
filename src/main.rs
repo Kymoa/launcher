@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
-mod mod_temp;
 mod net;
 mod shortcut;
 mod store;
@@ -635,25 +634,6 @@ fn on_shortcut(ui: &Weak<MainWindow>, st: &State, id: String) {
     });
 }
 
-/// TEMPORAIRE (voir `mod_temp`).
-fn on_update_mod(ui: &Weak<MainWindow>, st: &State) {
-    let spodeeze = find(st, "spodeeze").map(|(_, exe, _, _)| exe);
-    let ui2 = ui.clone();
-    run_job(ui, st, move || {
-        if spodeeze.is_some_and(|exe| net::is_running(&exe)) {
-            return "Ferme d'abord Spodeeze, puis clique à nouveau.".into();
-        }
-        let Some(mods) = mod_temp::mods_dir() else {
-            return "Dossier des mods introuvable.".into();
-        };
-        say(&ui2, "Téléchargement du mod (23 Mo)…");
-        match mod_temp::install_published(&mods) {
-            Ok(()) => "Mod installé. Ouvre Spodeeze et active-le : Paramètres > Mods.".into(),
-            Err(e) => e,
-        }
-    });
-}
-
 fn on_update_self(ui: &Weak<MainWindow>, st: &State, tag: String) {
     let ui2 = ui.clone();
     run_job(ui, st, move || {
@@ -745,10 +725,6 @@ fn main() -> Result<(), slint::PlatformError> {
             save_window(&w, &s);
             slint::CloseRequestResponse::HideWindow
         }
-    });
-    ui.on_update_mod({
-        let (w, s) = (weak.clone(), st.clone());
-        move || on_update_mod(&w, &s)
     });
     ui.on_update_self({
         let (w, s) = (weak.clone(), st.clone());
