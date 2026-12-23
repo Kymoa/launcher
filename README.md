@@ -86,6 +86,6 @@ Le bouton **PARAMÈTRES** (tout en bas de la colonne de gauche) ouvre :
 
 - **Taille de l'interface** (Auto, 100, 125, 150 %), **démarrer en plein écran**, **retenir la taille et la position de la fenêtre**, **réduire les animations** (sans halo, bouton immobile, barre de progression fixe).
 - **Après « Lancer »** : le launcher reste ouvert, se réduit ou se ferme.
-- **Désinstaller** une appli (section « Applications »). Seul le `.exe` est supprimé. Si l'appli déclare un dossier de données dans `apps.json` (`"data": "%APPDATA%\\Nom"` ou `"%LOCALAPPDATA%\\Nom"`, un seul nom de dossier, rien d'autre n'est accepté), un second bouton rouge propose de le supprimer aussi (définitif). Refusé si l'appli est ouverte.
-- **Réinitialiser les réglages** : remet les réglages à zéro, sans toucher aux applis.
+- **Désinstaller** une appli (section « Applications »). Seul le `.exe` est supprimé. Si l'appli déclare un dossier de données dans `apps.json` (`"data": "%APPDATA%\\Nom"` ou `"%LOCALAPPDATA%\\Nom"`, un seul nom de dossier, qui porte le nom de l'appli : `id` en entier ou entre deux points, comme `com.tierlist.app`), un second bouton rouge propose de le supprimer aussi (définitif). D'autres dossiers peuvent être ajoutés dans `"data_extra": ["…"]` (ignoré jusqu'à la 0.2.4). Si les données résistent, l'appli reste installée pour pouvoir réessayer. Refusé si l'appli est ouverte.
+- **Réinitialiser les réglages** : remet les réglages à zéro, sans toucher aux applis ni au dossier d'installation.
 - Les réglages sont dans `%LOCALAPPDATA%\Launcher\settings.json`. Un ancien fichier reste lisible (les champs absents prennent leur valeur par défaut).

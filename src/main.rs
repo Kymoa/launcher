@@ -29,6 +29,8 @@ struct Shared {
     /// id → version installée
     installed: HashMap<String, String>,
     busy: bool,
+    /// Nombre de travaux lancés depuis l'ouverture (voir `refresh`)
+    jobs: u64,
 }
 
 impl Shared {
@@ -46,6 +48,30 @@ impl Shared {
             self.installed.get(&app.id).map(String::as_str),
             self.latest.get(&app.id).map(String::as_str),
         )
+    }
+}
+
+impl Shared {
+    /// Retient la version `v` lue dans `exe`, sauf si l'appli a changé pendant la lecture
+    /// (installation, désinstallation, autre dossier) : `before` est la version connue avant.
+    fn record_version(
+        &mut self,
+        app: &App,
+        exe: &std::path::Path,
+        before: Option<&str>,
+        v: String,
+    ) -> bool {
+        let known = self.installed.get(&app.id).map(String::as_str);
+        if known != before || known == Some(v.as_str()) || self.exe(app) != exe {
+            return false;
+        }
+        self.installed.insert(app.id.clone(), v);
+        true
+    }
+
+    /// Enregistre `installed`. À appeler verrou tenu : deux fils n'écrivent jamais en même temps.
+    fn save_installed(&self) -> Result<(), String> {
+        store::save(&self.home, &self.installed)
     }
 }
 
@@ -152,12 +178,11 @@ fn build_rows(sh: &Shared) -> Vec<AppRow> {
                 state: state.into(),
                 can_shortcut: exists,
                 data: if exists {
-                    a.data
-                        .as_deref()
-                        .and_then(uninstall::data_dir_real)
-                        .filter(|d| d.exists())
-                        .map(|d| d.to_string_lossy().into_owned())
-                        .unwrap_or_default()
+                    a.data_dirs()
+                        .iter()
+                        .map(|d| d.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join(" et ")
                         .into()
                 } else {
                     SharedString::default()
@@ -193,6 +218,7 @@ fn run_job(ui: &Weak<MainWindow>, st: &State, job: impl FnOnce() -> String + Sen
             return;
         }
         g.busy = true;
+        g.jobs += 1;
     }
     on_ui(ui, |w| w.set_busy(true));
     let (ui, st) = (ui.clone(), st.clone());
@@ -205,12 +231,26 @@ fn run_job(ui: &Weak<MainWindow>, st: &State, job: impl FnOnce() -> String + Sen
     });
 }
 
+/// Message de fin d'une vérification. Fonction pure.
+fn check_message(has_update: bool, online: bool, ok: usize, total: usize) -> &'static str {
+    if has_update {
+        "Mises à jour disponibles."
+    } else if ok == total {
+        "Tout est à jour."
+    } else if online || ok > 0 {
+        "Certaines versions n'ont pas pu être vérifiées. Réessaie plus tard."
+    } else {
+        "Pas de connexion : tu peux lancer ce qui est déjà installé."
+    }
+}
+
 /// Au démarrage : catalogue en ligne, dernières versions, version du launcher.
 fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
+    let jobs = lock(&st).jobs;
+    if !quiet {
+        say(&ui, "Vérification des mises à jour…");
+    }
     std::thread::spawn(move || {
-        if !quiet {
-            say(&ui, "Vérification des mises à jour…");
-        }
         let home = lock(&st).home.clone();
         let online = match catalog::fetch(&store::cache_path(&home)) {
             Ok(apps) => {
@@ -242,16 +282,17 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
             .map(|a| std::thread::spawn(move || (a.id.clone(), net::latest_tag(&a.repo))))
             .collect();
         let me = std::thread::spawn(|| net::latest_tag(SELF_REPO));
-        let mut any_ok = false;
+        let total = handles.len() + 1;
+        let mut ok = 0;
         let mut has_update = false;
         for h in handles {
             if let Ok((id, Ok(tag))) = h.join() {
                 lock(&st).latest.insert(id, tag);
-                any_ok = true;
+                ok += 1;
             }
         }
         if let Ok(Ok(tag)) = me.join() {
-            any_ok = true;
+            ok += 1;
             if version::newer(&tag, VERSION) {
                 has_update = true;
                 on_ui(&ui, move |w| w.set_self_update(tag.into()));
@@ -267,46 +308,34 @@ fn refresh(ui: Weak<MainWindow>, st: State, quiet: bool) {
         }
         push_rows(&ui, &st);
         if !quiet {
-            say(
-                &ui,
-                if has_update {
-                    "Mises à jour disponibles."
-                } else if online || any_ok {
-                    "Tout est à jour."
-                } else {
-                    "Pas de connexion : tu peux lancer ce qui est déjà installé."
-                },
-            );
+            let msg = check_message(has_update, online, ok, total);
+            // Un travail lancé entre-temps a son propre message : on ne l'écrase pas.
+            on_ui(&ui, move |w| {
+                if lock(&st).jobs == jobs {
+                    w.set_status(msg.into());
+                }
+            });
         }
     });
 }
 
 /// Une appli peut s'être mise à jour seule : la version écrite dans son .exe fait foi.
 fn sync_installed_versions(st: &State) {
-    let (home, todo): (PathBuf, Vec<(String, PathBuf)>) = {
+    let todo: Vec<(App, PathBuf, Option<String>)> = {
         let g = lock(st);
-        (
-            g.home.clone(),
-            g.apps
-                .iter()
-                .map(|a| (a.id.clone(), g.exe(a)))
-                .filter(|(_, p)| p.exists())
-                .collect(),
-        )
+        g.apps
+            .iter()
+            .map(|a| (a.clone(), g.exe(a), g.installed.get(&a.id).cloned()))
+            .filter(|(_, p, _)| p.exists())
+            .collect()
     };
-    let mut changed = false;
-    for (id, exe) in todo {
+    for (app, exe, before) in todo {
         if let Some(v) = net::exe_version(&exe) {
             let mut g = lock(st);
-            if g.installed.get(&id) != Some(&v) {
-                g.installed.insert(id, v);
-                changed = true;
+            if g.record_version(&app, &exe, before.as_deref(), v) {
+                let _ = g.save_installed();
             }
         }
-    }
-    if changed {
-        let map = lock(st).installed.clone();
-        let _ = store::save(&home, &map);
     }
 }
 
@@ -349,13 +378,13 @@ fn on_primary(ui: &Weak<MainWindow>, st: &State, id: String) {
             };
             match net::install_exe(&exe, &app.name, &app.repo, &app.asset, &tag, true) {
                 Ok(()) => {
-                    let (home, map) = {
+                    let saved = {
                         let mut g = lock(&st2);
                         g.latest.insert(app.id.clone(), tag.clone());
                         g.installed.insert(app.id.clone(), trim_v(&tag).to_string());
-                        (g.home.clone(), g.installed.clone())
+                        g.save_installed()
                     };
-                    match store::save(&home, &map) {
+                    match saved {
                         Ok(()) => format!("{} terminée : {} {}.", verbe, app.name, trim_v(&tag)),
                         Err(e) => format!("{} faite, mais {e}", verbe),
                     }
@@ -527,16 +556,17 @@ fn on_option(ui: &Weak<MainWindow>, st: &State, key: &str, value: &str) {
 fn on_reset_settings(ui: &Weak<MainWindow>, st: &State) {
     let (home, settings) = {
         let mut g = lock(st);
-        g.settings = store::Settings::default();
+        // Le dossier d'installation est gardé : sinon les applis paraîtraient désinstallées.
+        g.settings = store::Settings {
+            apps_dir: g.settings.apps_dir.take(),
+            ..Default::default()
+        };
         (g.home.clone(), g.settings.clone())
     };
     let msg = match store::save_settings(&home, &settings) {
         Ok(()) => "Réglages remis à zéro.".to_string(),
         Err(e) => e,
     };
-    sync_installed_versions(st);
-    show_apps_dir(ui, st);
-    push_rows(ui, st);
     on_ui(ui, move |w| {
         show_settings(&w, &settings);
         w.window().set_fullscreen(false);
@@ -550,24 +580,24 @@ fn on_uninstall(ui: &Weak<MainWindow>, st: &State, id: String, with_data: bool) 
     };
     let st2 = st.clone();
     run_job(ui, st, move || {
-        if let Err(e) = uninstall::remove_app(&exe, &app.name) {
+        let data = app.data_dirs();
+        let to_remove: &[PathBuf] = if with_data { &data } else { &[] };
+        let patience = std::time::Duration::from_secs(5);
+        if let Err(e) = uninstall::uninstall(&exe, &app.name, to_remove, patience) {
             return e;
         }
-        let (home, map) = {
+        let saved = {
             let mut g = lock(&st2);
             g.installed.remove(&app.id);
-            (g.home.clone(), g.installed.clone())
+            g.save_installed()
         };
-        let saved = store::save(&home, &map);
-        let data = app.data.as_deref().and_then(uninstall::data_dir_real);
         let mut msg = format!("{} désinstallée.", app.name);
-        match (with_data, data) {
-            (true, Some(d)) => match uninstall::remove_data(&d) {
-                Ok(()) => msg.push_str(" Tes données ont été supprimées."),
-                Err(e) => msg = format!("{msg} {e}"),
-            },
-            (false, Some(d)) if d.exists() => msg.push_str(" Tes données sont conservées."),
-            _ => {}
+        if !data.is_empty() {
+            msg.push_str(if with_data {
+                " Tes données ont été supprimées."
+            } else {
+                " Tes données sont conservées."
+            });
         }
         if let Err(e) = saved {
             msg = format!("{msg} ({e})");
@@ -617,13 +647,18 @@ fn on_update_self(ui: &Weak<MainWindow>, st: &State, tag: String) {
         };
         say(&ui2, "Téléchargement du nouveau launcher…");
         match net::install_exe(&exe, "Le launcher", SELF_REPO, SELF_ASSET, &tag, false) {
-            Ok(()) => {
-                let _ = std::process::Command::new(&exe).spawn();
-                let _ = slint::invoke_from_event_loop(|| {
-                    let _ = slint::quit_event_loop();
-                });
-                "Launcher mis à jour, redémarrage…".to_string()
-            }
+            Ok(()) => match std::process::Command::new(&exe).spawn() {
+                Ok(_) => {
+                    let _ = slint::invoke_from_event_loop(|| {
+                        let _ = slint::quit_event_loop();
+                    });
+                    "Launcher mis à jour, redémarrage…".to_string()
+                }
+                // On reste ouvert : sinon la fenêtre disparaîtrait sans explication
+                Err(e) => format!(
+                    "Launcher mis à jour, mais Windows n'a pas pu l'ouvrir : ferme-le et rouvre-le. ({e})"
+                ),
+            },
             Err(e) => e,
         }
     });
@@ -644,6 +679,7 @@ fn main() -> Result<(), slint::PlatformError> {
         apps,
         latest: HashMap::new(),
         busy: false,
+        jobs: 0,
     }));
 
     let ui = MainWindow::new()?;
@@ -809,6 +845,48 @@ mod tests {
     }
 
     #[test]
+    fn message_de_verification() {
+        assert_eq!(check_message(false, true, 3, 3), "Tout est à jour.");
+        assert_eq!(check_message(true, true, 1, 3), "Mises à jour disponibles.");
+        for (online, ok) in [(true, 0), (true, 2), (false, 1)] {
+            let m = check_message(false, online, ok, 3);
+            assert!(m.starts_with("Certaines versions"), "{m}");
+        }
+        assert!(check_message(false, false, 0, 3).starts_with("Pas de connexion"));
+    }
+
+    #[test]
+    fn version_lue_pendant_une_installation() {
+        let app = catalog::embedded().remove(0);
+        let mut sh = Shared {
+            home: PathBuf::from("C:\\essai"),
+            settings: store::Settings::default(),
+            apps: vec![app.clone()],
+            latest: HashMap::new(),
+            installed: HashMap::from([(app.id.clone(), "0.17.0".to_string())]),
+            busy: false,
+            jobs: 0,
+        };
+        let exe = sh.exe(&app);
+        // l'appli s'est mise à jour seule : on retient
+        assert!(sh.record_version(&app, &exe, Some("0.17.0"), "0.17.1".into()));
+        // une installation a fini pendant la lecture : l'ancienne version est ignorée
+        sh.installed.insert(app.id.clone(), "0.18.0".into());
+        assert!(!sh.record_version(&app, &exe, Some("0.17.1"), "0.17.1".into()));
+        // désinstallée, ou dossier changé, pendant la lecture
+        assert!(!sh.record_version(
+            &app,
+            std::path::Path::new("D:\\x.exe"),
+            Some("0.18.0"),
+            "0.1.0".into()
+        ));
+        assert_eq!(sh.installed[&app.id], "0.18.0");
+        sh.installed.clear();
+        assert!(!sh.record_version(&app, &exe, Some("0.18.0"), "0.18.0".into()));
+        assert!(sh.installed.is_empty());
+    }
+
+    #[test]
     fn noms_de_fichier() {
         assert_eq!(clean_filename("A/B:c"), "A_B_c");
         assert_eq!(clean_filename("Spodeeze"), "Spodeeze");
@@ -829,6 +907,7 @@ mod tests_dossier {
             latest: HashMap::new(),
             installed: HashMap::new(),
             busy: false,
+            jobs: 0,
         }));
         let choisi = d.join("mes jeux");
         let msg = apply_apps_dir(&st, Some(choisi.clone()));

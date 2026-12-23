@@ -42,7 +42,7 @@ export struct AppRow {
     can-shortcut: bool,
     icon: image,
     has-icon: bool,
-    // Dossier de données de l appli (vide s il n y en a pas ou s il n existe pas)
+    // Dossiers de données de l appli, à afficher (vide s il n y en a pas ou s ils n existent pas)
     data: string,
 }
 
@@ -588,18 +588,18 @@ export component MainWindow inherits Window {
                         }
                         Toggle {
                             label: "Démarrer en plein écran";
-                            checked: root.start-fullscreen;
-                            toggled(c) => { root.start-fullscreen = c; root.option("start_fullscreen", c ? "1" : "0"); }
+                            checked <=> root.start-fullscreen;
+                            toggled(c) => { root.option("start_fullscreen", c ? "1" : "0"); }
                         }
                         Toggle {
                             label: "Retenir la taille et la position de la fenêtre";
-                            checked: root.remember-window;
-                            toggled(c) => { root.remember-window = c; root.option("remember_window", c ? "1" : "0"); }
+                            checked <=> root.remember-window;
+                            toggled(c) => { root.option("remember_window", c ? "1" : "0"); }
                         }
                         Toggle {
                             label: "Réduire les animations";
-                            checked: root.reduce-motion;
-                            toggled(c) => { root.reduce-motion = c; root.option("reduce_motion", c ? "1" : "0"); }
+                            checked <=> root.reduce-motion;
+                            toggled(c) => { root.option("reduce_motion", c ? "1" : "0"); }
                         }
                         Rectangle { height: 12px * S.k; }
 
@@ -693,7 +693,7 @@ export component MainWindow inherits Window {
                     text: root.confirm-kind == "uninstall"
                         ? (root.confirm-data != "" ? "Le programme est supprimé. Tes données (" + root.confirm-data + ") sont conservées, sauf si tu choisis de les supprimer aussi."
                                                     : "Le programme est supprimé.")
-                        : "Aucune appli n'est supprimée. Le dossier d'installation revient au dossier par défaut.";
+                        : "Aucune appli n'est supprimée et le dossier d'installation ne change pas.";
                     color: Theme.text-muted;
                     font-size: 14px * S.k;
                     wrap: word-wrap;

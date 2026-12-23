@@ -2,7 +2,7 @@
 //! enregistrée, puis copie intégrée au programme.
 
 use serde::Deserialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const REMOTE_URL: &str = "https://raw.githubusercontent.com/Kymoa/launcher/main/apps.json";
 const EMBEDDED: &str = include_str!("../apps.json");
@@ -27,6 +27,22 @@ pub struct App {
     /// "%APPDATA%\\Nom" ou "%LOCALAPPDATA%\\Nom" (facultatif)
     #[serde(default)]
     pub data: Option<String>,
+    /// Autres dossiers de données, même format. Champ à part : les launchers jusqu'à la 0.2.4
+    /// ne savent lire qu'un seul texte dans `data`, et ignorent ce champ-ci.
+    #[serde(default)]
+    pub data_extra: Vec<String>,
+}
+
+impl App {
+    /// Dossiers de données de l'appli qui existent sur ce PC.
+    pub fn data_dirs(&self) -> Vec<PathBuf> {
+        self.data
+            .iter()
+            .chain(&self.data_extra)
+            .filter_map(|s| crate::uninstall::data_dir_real(s))
+            .filter(|d| d.exists())
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -67,6 +83,14 @@ fn icon_ok(u: &str) -> bool {
             .all(|c| c.is_ascii_graphic() && c != '"' && c != '\'')
 }
 
+/// Dossier de données acceptable : un seul dossier, qui porte le nom de l'appli.
+fn data_ok(spec: &str, id: &str) -> bool {
+    let c = Path::new("C:\\");
+    crate::uninstall::data_dir(spec, c, c)
+        .and_then(|d| Some(d.file_name()?.to_string_lossy().into_owned()))
+        .is_some_and(|name| crate::uninstall::belongs_to(&name, id))
+}
+
 /// Lit un catalogue ; les entrées invalides sont ignorées. Erreur s'il n'en reste aucune.
 pub fn parse(json: &str) -> Result<Vec<App>, String> {
     let file: File =
@@ -75,9 +99,8 @@ pub fn parse(json: &str) -> Result<Vec<App>, String> {
     for v in file.apps {
         if let Ok(mut a) = serde_json::from_value::<App>(v) {
             a.icon = a.icon.filter(|u| icon_ok(u));
-            a.data = a.data.filter(|s| {
-                crate::uninstall::data_dir(s, Path::new("C:\\"), Path::new("C:\\")).is_some()
-            });
+            a.data = a.data.filter(|s| data_ok(s, &a.id));
+            a.data_extra.retain(|s| data_ok(s, &a.id));
             if valid(&a) && !apps.iter().any(|x| x.id == a.id) {
                 apps.push(a);
             }
@@ -135,6 +158,20 @@ mod tests {
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].name, "Ok");
         assert_eq!(apps[0].description, "");
+    }
+
+    #[test]
+    fn dossiers_de_donnees_du_catalogue() {
+        let apps = embedded();
+        let tl = apps.iter().find(|a| a.id == "tierlist").unwrap();
+        assert_eq!(tl.data.as_deref(), Some("%LOCALAPPDATA%\\com.tierlist.app"));
+        assert_eq!(tl.data_extra, ["%APPDATA%\\com.tierlist.app"]);
+        // un dossier étranger à l'appli est ignoré, l'appli reste
+        let j = r#"{"apps":[{"id":"ok","name":"Ok","repo":"a/b","asset":"Ok.exe",
+          "data":"%APPDATA%\\Microsoft","data_extra":["%APPDATA%\\Ok","%LOCALAPPDATA%\\Temp"]}]}"#;
+        let a = parse(j).unwrap().remove(0);
+        assert_eq!(a.data, None);
+        assert_eq!(a.data_extra, ["%APPDATA%\\Ok"]);
     }
 
     #[test]

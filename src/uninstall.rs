@@ -1,6 +1,7 @@
 //! Désinstallation d'une appli. Le dossier de données n'est supprimé que sur demande explicite.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// Un nom de dossier simple : pas de séparateur, pas de « .. », pas de caractère interdit.
 pub fn simple_folder_name(s: &str) -> bool {
@@ -10,6 +11,31 @@ pub fn simple_folder_name(s: &str) -> bool {
         && !s.ends_with(' ')
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+}
+
+/// Le dossier `name` appartient-il à l'appli `id` ? Il doit porter son nom, en entier (« Mon App »
+/// pour `mon-app`) ou entre deux points (« com.tierlist.app » pour `tierlist`).
+pub fn belongs_to(name: &str, id: &str) -> bool {
+    // Dossiers partagés de Windows, et celui du launcher : jamais, quel que soit l'id
+    const RESERVED: [&str; 7] = [
+        "microsoft",
+        "windows",
+        "packages",
+        "programs",
+        "temp",
+        "connecteddevicesplatform",
+        "launcher",
+    ];
+    let norm = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+    let (full, id) = (norm(name), norm(id));
+    !id.is_empty()
+        && !RESERVED.contains(&full.as_str())
+        && (full == id || name.split('.').any(|part| norm(part) == id))
 }
 
 /// `%APPDATA%\Nom` ou `%LOCALAPPDATA%\Nom` (rien d'autre) -> dossier réel.
@@ -51,12 +77,40 @@ pub fn remove_app(exe: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Supprime le dossier de données (définitif). `dir` doit venir de `data_dir`.
-pub fn remove_data(dir: &Path) -> Result<(), String> {
-    if !dir.exists() {
-        return Ok(());
+/// Supprime un dossier de données (définitif). `dir` doit venir de `data_dir`.
+/// Une appli tout juste fermée peut garder un fichier ouvert : on réessaie pendant `patience`.
+pub fn remove_data(dir: &Path, patience: Duration) -> Result<(), String> {
+    let start = Instant::now();
+    loop {
+        if !dir.exists() {
+            return Ok(());
+        }
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if start.elapsed() >= patience => {
+                return Err(format!("Données non supprimées ({}) : {e}", dir.display()))
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(300)),
+        }
     }
-    std::fs::remove_dir_all(dir).map_err(|e| format!("Données non supprimées : {e}"))
+}
+
+/// Désinstalle l'appli, avec les dossiers `data` s'il y en a. Les données partent d'abord : si
+/// elles résistent, l'appli reste installée et on peut réessayer depuis le launcher.
+pub fn uninstall(
+    exe: &Path,
+    name: &str,
+    data: &[PathBuf],
+    patience: Duration,
+) -> Result<(), String> {
+    if crate::net::is_running(exe) {
+        return Err(format!("{name} est ouverte : ferme-la d'abord."));
+    }
+    for d in data {
+        remove_data(d, patience)
+            .map_err(|e| format!("{name} n'est pas désinstallée, réessaie. {e}"))?;
+    }
+    remove_app(exe, name)
 }
 
 #[cfg(test)]
@@ -115,9 +169,73 @@ mod tests {
         );
         remove_app(&exe, "X").unwrap(); // déjà fait : sans erreur
 
-        remove_data(&donnees).unwrap();
+        remove_data(&donnees, Duration::ZERO).unwrap();
         assert!(!donnees.exists());
-        remove_data(&donnees).unwrap();
+        remove_data(&donnees, Duration::ZERO).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn dossier_au_nom_de_l_appli() {
+        for (name, id) in [
+            ("Spodeeze", "spodeeze"),
+            ("com.tierlist.app", "tierlist"),
+            ("Mon App", "mon-app"),
+        ] {
+            assert!(belongs_to(name, id), "{name} / {id}");
+        }
+        for (name, id) in [
+            ("Microsoft", "spodeeze"),
+            ("Microsoft", "microsoft"),
+            ("Microsoft", "soft"),
+            ("Launcher", "launcher"),
+            ("Temp", "temp"),
+            ("Spodeeze2", "spodeeze"),
+            ("Spodeeze", "-"),
+        ] {
+            assert!(!belongs_to(name, id), "{name} / {id}");
+        }
+    }
+
+    #[test]
+    fn donnees_bloquees_puis_nouvel_essai() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("launcher-bloque-{}", std::process::id()));
+        let (a, b) = (d.join("local"), d.join("roaming"));
+        let exe = d.join("app").join("X.exe");
+        for p in [&a, &b, &d.join("app")] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        std::fs::write(&exe, "x").unwrap();
+        std::fs::write(b.join("pack"), "x").unwrap();
+        let verrou = a.join("verrou");
+        let ouvrir = || {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .share_mode(0)
+                .open(&verrou)
+                .unwrap()
+        };
+        let data = [a.clone(), b.clone()];
+
+        // fichier tenu ouvert : échec, mais l'appli reste pour pouvoir réessayer
+        let f = ouvrir();
+        let e = uninstall(&exe, "X", &data, Duration::ZERO).unwrap_err();
+        assert!(e.contains("réessaie"), "{e}");
+        assert!(exe.exists());
+        drop(f);
+
+        // libéré pendant l'attente : tout part, les deux dossiers compris
+        let f = ouvrir();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(f);
+        });
+        uninstall(&exe, "X", &data, Duration::from_secs(5)).unwrap();
+        t.join().unwrap();
+        assert!(!exe.exists() && !a.exists() && !b.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -18,7 +18,8 @@
       "asset": "TierList.exe",
       "accent": "#f97316",
       "icon": "https://raw.githubusercontent.com/Kymoa/tierlist/main/src-tauri/icons/icon.png",
-      "data": "%LOCALAPPDATA%\\com.tierlist.app"
+      "data": "%LOCALAPPDATA%\\com.tierlist.app",
+      "data_extra": ["%APPDATA%\\com.tierlist.app"]
     }
   ]
 }
