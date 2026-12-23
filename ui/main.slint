@@ -18,6 +18,12 @@ global Theme {
     out property <color> ok: #4ade80;
     out property <color> warn: #fbbf24;
     out property <color> brand: #ff5c00;
+    // Boutons secondaires : opaques, pour rester lisibles sur le décor
+    out property <color> block: #2a2a2a;
+    out property <color> block-hover: #363636;
+    out property <color> block-edge: #1c1c1c;
+    // Barre d état en bas de la vitrine
+    out property <length> footer: 44px * S.k;
     out property <length> radius: 6px * S.k;
 }
 
@@ -47,6 +53,8 @@ component ChunkButton inherits Rectangle {
     in property <color> on-tint: #ffffff;
     in property <bool> enabled: true;
     in property <bool> filled: true;
+    // Bouton d une page ouverte (ex. Paramètres)
+    in property <bool> active: false;
     callback clicked;
     height: 60px * S.k;
     // Le bouton est toujours assez large pour son texte
@@ -57,13 +65,15 @@ component ChunkButton inherits Rectangle {
         y: 5px * S.k;
         height: root.height - 5px * S.k;
         border-radius: Theme.radius;
-        background: !root.enabled ? #1b1b1b : root.filled ? root.tint.darker(0.5) : #ffffff24;
+        background: !root.enabled ? #1b1b1b : root.filled ? root.tint.darker(0.5) : Theme.block-edge;
     }
     Rectangle {
         y: ta.pressed && root.enabled ? 4px * S.k : 0px;
         height: root.height - 5px * S.k;
         border-radius: Theme.radius;
-        background: !root.enabled ? #2a2a2a : root.filled ? (ta.has-hover ? root.tint.brighter(0.15) : root.tint) : (ta.has-hover ? #ffffff1f : #ffffff0d);
+        background: !root.enabled ? #2a2a2a : root.filled ? (ta.has-hover ? root.tint.brighter(0.15) : root.tint) : (ta.has-hover ? Theme.block-hover : Theme.block);
+        border-width: root.filled ? 0px : 1px;
+        border-color: root.active ? Theme.brand : #ffffff1a;
         drop-shadow-blur: root.filled && root.enabled && !S.reduce ? 30px * S.k : 0px;
         drop-shadow-color: root.tint.with-alpha(0.5);
         animate y { duration: S.reduce ? 0ms : 80ms; }
@@ -71,7 +81,7 @@ component ChunkButton inherits Rectangle {
         txt := Text {
             text: root.label;
             color: !root.enabled ? Theme.text-faint : root.filled ? root.on-tint : Theme.text;
-            font-size: (root.filled ? 19px : 15px) * S.k;
+            font-size: (root.height >= 56px * S.k ? 19px : 13px) * S.k;
             font-weight: 800;
             letter-spacing: 1px * S.k;
         }
@@ -287,7 +297,7 @@ export component MainWindow inherits Window {
         // ── Colonne de gauche : les applications ─────────────────────────────
         Rectangle {
             horizontal-stretch: 22;
-            min-width: 240px * S.k;
+            min-width: 250px * S.k;
             max-width: 250px * S.k;
             preferred-width: 250px * S.k;
             background: Theme.rail;
@@ -308,7 +318,7 @@ export component MainWindow inherits Window {
                     }
                     Text { text: "LAUNCHER"; color: Theme.text; font-size: 17px * S.k; font-weight: 800; letter-spacing: 3px * S.k; }
                 }
-                Flickable { min-height: 0px; vertical-stretch: 1; VerticalLayout { alignment: start; for app[i] in root.rows: RailItem { app: app; selected: i == root.sel; chosen => { root.selected = i; root.settings-open = false; } } } }
+                Flickable { min-height: 0px; vertical-stretch: 1; VerticalLayout { alignment: start; for app[i] in root.rows: RailItem { app: app; selected: i == root.sel && !root.settings-open; chosen => { root.selected = i; root.settings-open = false; } } } }
             }
             VerticalLayout {
                 alignment: end;
@@ -322,6 +332,7 @@ export component MainWindow inherits Window {
                     ChunkButton {
                         label: "PARAMÈTRES";
                         filled: false;
+                        active: root.settings-open;
                         height: parent.height;
                         min-width: 0px;
                         clicked => { root.settings-open = !root.settings-open; }
@@ -348,34 +359,28 @@ export component MainWindow inherits Window {
 
             // Grande initiale en filigrane
             Text {
-                x: parent.width - self.width + 40px * S.k;
+                x: parent.width - self.width * 0.62;
                 y: -parent.height * 0.08;
                 text: root.cur.initial;
                 font-size: max(460px * S.k, parent.height * 0.85);
                 font-weight: 800;
-                color: root.cur.accent.with-alpha(0.09);
+                color: root.cur.accent.with-alpha(0.06);
             }
             // Horizon en blocs
             for i in 48: Rectangle {
                 x: i * (parent.width / 48);
                 width: parent.width / 48;
-                height: (24px + 6px * Math.round(5 * Math.abs(Math.sin((i * 109 + 34) * 1deg)) * (0.55 + 0.45 * Math.abs(Math.sin(i * 21 * 1deg))))) * S.k;
-                y: parent.height - self.height;
+                height: (8px + 6px * Math.round(5 * Math.abs(Math.sin((i * 109 + 34) * 1deg)) * (0.55 + 0.45 * Math.abs(Math.sin(i * 21 * 1deg))))) * S.k;
+                y: parent.height - Theme.footer - self.height;
                 background: root.cur.accent.mix(Theme.bg, 0.14);
             }
 
             VerticalLayout {
                 padding: 44px * S.k;
-                padding-bottom: (root.cur.id == "spodeeze" ? 52px : 76px) * S.k;
+                padding-top: 24px * S.k;
+                padding-bottom: Theme.footer + 44px * S.k;
                 spacing: 0px * S.k;
-                Rectangle { vertical-stretch: 1; min-height: 16px * S.k; }
-                if root.cur.has-icon: Image {
-                    source: root.cur.icon;
-                    width: 72px * S.k;
-                    height: 72px * S.k;
-                    image-fit: contain;
-                }
-                if root.cur.has-icon: Rectangle { height: 12px * S.k; }
+                Rectangle { vertical-stretch: 1; min-height: 0px; }
                 Text {
                     text: root.cur.action == 0 ? "PAS ENCORE INSTALLÉE" : root.cur.action == 1 ? "MISE À JOUR DISPONIBLE" : "PRÊTE À LANCER";
                     color: root.cur.action == 1 ? Theme.warn : root.cur.accent.brighter(0.3);
@@ -383,12 +388,31 @@ export component MainWindow inherits Window {
                     font-weight: 800;
                     letter-spacing: 2px * S.k;
                 }
-                Text {
-                    text: root.cur.name;
-                    color: Theme.text;
-                    font-size: 64px * S.k;
-                    font-weight: 800;
-                    overflow: elide;
+                Rectangle { height: 10px * S.k; }
+                HorizontalLayout {
+                    spacing: 20px * S.k;
+                    if root.cur.has-icon: VerticalLayout {
+                        alignment: center;
+                        Image {
+                            source: root.cur.icon;
+                            width: 72px * S.k;
+                            height: 72px * S.k;
+                            image-fit: contain;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        // Remonte un peu le nom : ses majuscules s alignent au centre du logo
+                        padding-bottom: 8px * S.k;
+                        Text {
+                            text: root.cur.name;
+                            color: Theme.text;
+                            font-size: 64px * S.k;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
                 }
                 Rectangle { height: 8px * S.k; }
                 Text {
@@ -416,44 +440,59 @@ export component MainWindow inherits Window {
                         enabled: !root.busy;
                         clicked => { root.primary(root.cur.id); }
                     }
+                }
+                // Actions secondaires : plus petites, sous le bouton principal
+                if root.cur.can-shortcut || root.cur.id == "spodeeze": Rectangle { height: 14px * S.k; }
+                if root.cur.can-shortcut || root.cur.id == "spodeeze": HorizontalLayout {
+                    spacing: 12px * S.k;
+                    alignment: start;
                     if root.cur.can-shortcut: ChunkButton {
                         label: "RACCOURCI BUREAU";
-                        tint: root.cur.accent;
                         filled: false;
-                        preferred-width: 210px * S.k;
+                        height: 42px * S.k;
+                        preferred-width: self.min-width;
                         enabled: !root.busy;
                         clicked => { root.shortcut(root.cur.id); }
                     }
-                }
-                if root.cur.id == "spodeeze": Rectangle { height: 10px * S.k; }
-                if root.cur.id == "spodeeze": HorizontalLayout {
-                    alignment: start;
-                    ChunkButton {
+                    // TEMPORAIRE : voir src/mod_temp.rs
+                    if root.cur.id == "spodeeze": ChunkButton {
                         label: "MOD TÉLÉCHARGEMENT 2.7";
-                        height: 44px * S.k;
-                        tint: root.cur.accent;
                         filled: false;
-                        preferred-width: 300px * S.k;
+                        height: 42px * S.k;
+                        preferred-width: self.min-width;
                         enabled: !root.busy;
                         clicked => { root.update-mod(); }
                     }
                 }
-                Rectangle { vertical-stretch: 1; min-height: 16px * S.k; }
+                Rectangle { vertical-stretch: 1; min-height: 0px; }
+            }
+
+            // ── Barre d état : toujours visible, même dans les Paramètres ──
+            Rectangle {
+                y: parent.height - self.height;
+                height: Theme.footer;
+                background: Theme.rail;
+                Rectangle { y: 0px; height: 1px; background: Theme.line; }
                 HorizontalLayout {
+                    padding-left: 44px * S.k;
+                    padding-right: 24px * S.k;
                     spacing: 10px * S.k;
-                    alignment: start;
-                    Rectangle {
-                        width: 8px * S.k;
-                        height: 8px * S.k;
-                        y: 5px * S.k;
-                        border-radius: 2px * S.k;
-                        background: root.busy ? Theme.warn : Theme.ok;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 8px * S.k;
+                            height: 8px * S.k;
+                            border-radius: 2px * S.k;
+                            background: root.busy ? Theme.warn : Theme.ok;
+                        }
                     }
                     Text {
                         text: root.status;
                         color: Theme.text-muted;
                         font-size: 13px * S.k;
+                        vertical-alignment: center;
                         wrap: word-wrap;
+                        overflow: elide;
                         horizontal-stretch: 1;
                     }
                 }
@@ -461,6 +500,9 @@ export component MainWindow inherits Window {
 
             // ── Paramètres : recouvre la vitrine ──
             if root.settings-open: Rectangle {
+                y: 0px;
+                height: parent.height - Theme.footer;
+                clip: true;
                 background: Theme.bg;
                 TouchArea { }
                 Flickable {
@@ -469,8 +511,7 @@ export component MainWindow inherits Window {
                         padding-bottom: 60px * S.k;
                         spacing: 10px * S.k;
                         alignment: start;
-                        Text { text: "PARAMÈTRES"; color: Theme.brand; font-size: 12px * S.k; font-weight: 800; letter-spacing: 2px * S.k; }
-                        Text { text: "Réglages"; color: Theme.text; font-size: 38px * S.k; font-weight: 800; }
+                        Text { text: "Paramètres"; color: Theme.text; font-size: 38px * S.k; font-weight: 800; }
                         Rectangle { height: 18px * S.k; }
 
                         Text { text: "MISES À JOUR"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
@@ -488,8 +529,8 @@ export component MainWindow inherits Window {
                             ChunkButton {
                                 label: "VÉRIFIER LES MISES À JOUR";
                                 filled: false;
-                                height: 46px * S.k;
-                                preferred-width: 300px * S.k;
+                                height: 42px * S.k;
+                                preferred-width: self.min-width;
                                 enabled: !root.busy;
                                 clicked => { root.check-updates(); }
                             }
@@ -500,7 +541,7 @@ export component MainWindow inherits Window {
                                     label: "METTRE À JOUR LE LAUNCHER";
                                     tint: Theme.warn;
                                     on-tint: #000000;
-                                    height: 46px * S.k;
+                                    height: 42px * S.k;
                                     enabled: !root.busy;
                                     clicked => { root.update-self(); }
                                 }
@@ -522,16 +563,16 @@ export component MainWindow inherits Window {
                             ChunkButton {
                                 label: "CHOISIR UN DOSSIER…";
                                 filled: false;
-                                height: 46px * S.k;
-                                preferred-width: 300px * S.k;
+                                height: 42px * S.k;
+                                preferred-width: self.min-width;
                                 enabled: !root.busy;
                                 clicked => { root.choose-folder(); }
                             }
                             ChunkButton {
                                 label: "PAR DÉFAUT";
                                 filled: false;
-                                height: 46px * S.k;
-                                preferred-width: 200px * S.k;
+                                height: 42px * S.k;
+                                preferred-width: self.min-width;
                                 enabled: !root.busy;
                                 clicked => { root.reset-folder(); }
                             }
@@ -551,8 +592,8 @@ export component MainWindow inherits Window {
                             ChunkButton {
                                 label: root.full-screen ? "QUITTER LE PLEIN ÉCRAN (F11)" : "PLEIN ÉCRAN (F11)";
                                 filled: false;
-                                height: 46px * S.k;
-                                preferred-width: 360px * S.k;
+                                height: 42px * S.k;
+                                preferred-width: self.min-width;
                                 clicked => { root.full-screen = !root.full-screen; }
                             }
                         }
@@ -586,13 +627,13 @@ export component MainWindow inherits Window {
                         Text { text: "APPLICATIONS"; color: Theme.text-faint; font-size: 11px * S.k; font-weight: 700; letter-spacing: 1.5px * S.k; }
                         for app in root.rows: HorizontalLayout {
                             spacing: 16px * S.k;
-                            height: 46px * S.k;
+                            height: 40px * S.k;
                             Text { text: app.name; color: Theme.text; font-size: 15px * S.k; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                             if app.action == 0: Text { text: "Pas installée"; color: Theme.text-faint; font-size: 14px * S.k; vertical-alignment: center; }
                             if app.action != 0: ChunkButton {
                                 label: "DÉSINSTALLER";
                                 filled: false;
-                                max-width: 260px * S.k;
+                                max-width: 170px * S.k;
                                 height: 40px * S.k;
                                 enabled: !root.busy;
                                 clicked => {
@@ -611,13 +652,11 @@ export component MainWindow inherits Window {
                             ChunkButton {
                                 label: "RÉINITIALISER LES RÉGLAGES";
                                 filled: false;
-                                height: 46px * S.k;
+                                height: 42px * S.k;
                                 enabled: !root.busy;
                                 clicked => { root.confirm-kind = "reset"; }
                             }
                         }
-                        Rectangle { height: 12px * S.k; }
-                        Text { text: root.status; color: Theme.text-muted; font-size: 13px * S.k; wrap: word-wrap; }
                     }
                 }
             }
